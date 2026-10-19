@@ -1,7 +1,8 @@
 <?php
-// Step 1 Audit - Comprehensive Report
+// Step 1 Audit - Report Only
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
+set_time_limit(120);
 
 $host = 'localhost';
 $user = 'root';
@@ -14,48 +15,11 @@ mysqli_set_charset($con, 'utf8mb4');
 
 echo "=== STEP 1 AUDIT REPORT ===\n\n";
 
-// a) Safety: truncate on real table or copy? Backup location?
-echo "a) SAFETY CHECK\n";
-echo "----------------\n";
-$backups = [];
-$r = mysqli_query($con, "SHOW TABLES LIKE 'tblfwfa_backup%'");
-while ($row = mysqli_fetch_assoc($r)) {
-    $cnt = mysqli_fetch_assoc(mysqli_query($con, "SELECT COUNT(*) AS c FROM `{$row[array_keys($row)[0]]}`"))['c'];
-    $backups[] = [$row[array_keys($row)[0]], $cnt];
-    echo "  Backup: {$row[array_keys($row)[0]]} - $cnt rows\n";
-}
-if (empty($backups)) echo "  NO BACKUP TABLES FOUND\n";
+// a) Import's column map
+echo "a) IMPORT COLUMN MAP\n";
+echo "--------------------\n";
 
-$total = mysqli_fetch_assoc(mysqli_query($con, "SELECT COUNT(*) AS c FROM tblfwfa"))['c'];
-echo "\n  Current tblfwfa: $total rows\n\n";
-
-// b) Header row check
-echo "b) HEADER ROW CHECK\n";
-echo "-------------------\n";
-
-$headerCheck = mysqli_query($con, "SELECT id, item_no, locality, site_code, site_locations, source_sheet FROM tblfwfa WHERE site_code = 'Site Code' OR site_locations = 'Site Locations' OR item_no = 0 OR item_no = '0' OR item_no = ''");
-$count = 0;
-while ($row = mysqli_fetch_assoc($headerCheck)) {
-    $count++;
-    echo "  Row id={$row['id']}: item_no='{$row['item_no']}', locality='{$row['locality']}', site_code='{$row['site_code']}', site_locations='{$row['site_locations']}', source={$row['source_sheet']}\n";
-}
-if ($count === 0) echo "  NO header rows found\n";
-echo "\n";
-
-// c) Match with file
-echo "c) FILE vs TABLE MATCH\n";
-echo "----------------------\n";
-
-$host = 'localhost';
-$user = 'root';
-$pass = '';
-$db   = 'dict_proj';
-$port = 3306;
-
-$con2 = mysqli_connect('localhost', 'root', '', 'dict_proj', 3306) or die(mysqli_connect_error());
-mysqli_set_charset($con2, 'utf8mb4');
-
-// Load file data
+// Load spreadsheet data
 $filePath = 'uploads/fw4a/sdn_fw4a_v2.xlsx';
 $zip = new ZipArchive();
 if ($zip->open($filePath) !== true) { die("Unable to open XLSX"); }
@@ -78,6 +42,7 @@ if ($wb !== false) {
 }
 $targetSheet = null;
 foreach ($sheets as $s) { if ($s['name'] === 'FW4A - Updated SDN Monitoring') { $targetSheet = $s; break; } }
+if (!$targetSheet) { die("Sheet not found"); }
 $sx = @simplexml_load_string($zip->getFromName($targetSheet['sp']));
 $rows = [];
 foreach ($sx->sheetData->row as $row) {
@@ -96,21 +61,46 @@ foreach ($sx->sheetData->row as $row) {
 }
 $zip->close();
 
+// Merge handling
+$merges = [];
+if (isset($sx->mergeCells)) {
+    foreach ($sx->mergeCells->mergeCell as $mc) {
+        if (preg_match('/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/', (string)$mc['ref'], $m)) {
+            $merges[] = [colIndex($m[1]), (int)$m[2], colIndex($m[3]), (int)$m[4]];
+        }
+    }
+}
+function colName($i) { $s = ''; while ($i >= 0) { $s = chr(ord('A') + ($i % 26)) . $s; $i = intdiv($i, 26) - 1; } return $s; }
+function colIndex($letter) { $c = 0; for ($j = 0; $j < strlen($letter); $j++) $c = $c * 26 + (ord($letter[$j]) - ord('A') + 1); return $c - 1; }
+function xlsxExpandMerges(&$rows, $merges) {
+    foreach ($merges as $mg) {
+        list($c1, $r1, $c2, $r2) = $mg;
+        $i1 = $r1 - 1; $i2 = $r2 - 1;
+        if ($i2 < 2) continue;
+        $anchor = isset($rows[$i1][$c1]) ? trim((string)$rows[$i1][$c1]) : '';
+        if ($anchor === '') continue;
+        for ($rr = max(2, $i1); $rr <= $i2; $rr++) {
+            if (!isset($rows[$rr])) $rows[$rr] = [];
+            for ($cc = $c1; $cc <= $c2; $cc++) {
+                $cur = isset($rows[$rr][$cc]) ? trim((string)$rows[$rr][$cc]) : '';
+                if ($cur === '') $rows[$rr][$cc] = $anchor;
+            }
+        }
+    }
+}
+xlsxExpandMerges($rows, $merges);
 
-
+// Column mapping from import.php
 $spreadsheetToDb = [
-    0 => 'item_no', 1 => 'locality', 2 => 'barangay', 3 => 'district',
-    4 => 'transport_location', 5 => 'transport_type', 6 => 'site_code',
-    7 => 'new_renamed', 8 => 'site_locations', 9 => 'transfer_new_locations',
+    0  => 'item_no', 1 => 'locality', 2 => 'barangay', 3 => 'district',
+    4  => 'transport_location', 5 => 'transport_type', 6 => 'site_code',
+    7  => 'new_renamed', 8 => 'site_locations', 9 => 'transfer_new_locations',
     10 => 'remarks', 11 => 'nationwide_id', 12 => 'site_type',
     13 => 'date_of_activation', 14 => 'current_date_of_acceptance',
     15 => 'latitude', 16 => 'longitude',
     17 => 'procurement_initiative', 18 => 'installation_type',
     19 => 'uat', 20 => 'conforme',
     21 => 'strategy', 22 => 'link_type',
-    37 => 'contact_details',
-];
-$statusCols = [
     23 => 'status_2026_10_06_am', 24 => 'status_2026_10_06_pm',
     25 => 'status_2026_10_07_am', 26 => 'status_2026_10_07_pm',
     27 => 'status_2026_10_08_am', 28 => 'status_2026_10_08_pm',
@@ -118,108 +108,17 @@ $statusCols = [
     31 => 'status_2026_10_13_am', 32 => 'status_2026_10_13_pm',
     33 => 'status_2026_10_14_am', 34 => 'status_2026_10_14_pm',
     35 => 'status_2026_10_15_am', 36 => 'status_2026_10_15_pm',
-];
-foreach ($statusCols as $c => $f) { $spreadsheetToDb[$c] = $f; }
-
-$fileRecords = [];
-for ($idx = 3; $idx < count($rows); $idx++) {
-    $cells = $rows[$idx];
-    $hasData = false;
-    foreach ($cells as $v) { if ($v !== '') { $hasData = true; break; } }
-    if (!$hasData) continue;
-    $rec = ['source_row' => $idx + 1];
-    foreach ($spreadsheetToDb as $c => $f) {
-        $v = isset($rows[$idx][$c]) ? trim($rows[$idx][$c]) : '';
-        $rec[$f] = $v;
-    }
-    $fileRecords[] = $rec;
-}
-
-echo "File data rows (4-612): " . count($fileRecords) . "\n";
-
-// Build table records
-$importCols = [
-    'item_no', 'locality', 'barangay', 'district', 'transport_location', 'transport_type',
-    'site_code', 'new_renamed', 'site_locations', 'transfer_new_locations', 'remarks',
-    'nationwide_id', 'site_type',
-    'date_of_activation', 'current_date_of_acceptance', 'latitude', 'longitude',
-    'procurement_initiative', 'installation_type', 'uat', 'conforme', 'strategy', 'link_type',
-    'status_2026_10_06_am', 'status_2026_10_06_pm',
-    'status_2026_10_07_am', 'status_2026_10_07_pm',
-    'status_2026_10_08_am', 'status_2026_10_08_pm',
-    'status_2026_10_12_am', 'status_2026_10_12_pm',
-    'status_2026_10_13_am', 'status_2026_10_13_pm',
-    'status_2026_10_14_am', 'status_2026_10_14_pm',
-    'status_2026_10_15_am', 'status_2026_10_15_pm',
-    'contact_details',
+    37 => 'contact_details',
 ];
 
-$dbFields = array_values($importCols);
-$colsSql = implode(', ', array_map(function($n) { return "`$n`"; }, $importCols));
-$r = mysqli_query($con, "SELECT $colsSql FROM tblfwfa");
-$tableRecords = [];
-while ($row = mysqli_fetch_assoc($r)) {
-    $tableRecords[] = $row;
+echo "File column -> DB column mapping:\n";
+foreach ($spreadsheetToDb as $colIdx => $dbCol) {
+    $colLetter = colName($colIdx);
+    $header = '';
+    if (isset($rows[0][$colIdx])) $header = $rows[0][$colIdx];
+    elseif (isset($rows[1][$colIdx])) $header = $rows[1][$colIdx];
+    echo "  Col $colLetter ($colIdx): '$header' -> $dbCol\n";
 }
-echo "Table rows: " . count($tableRecords) . "\n\n";
 
-// Find missing file rows
-echo "Missing from table (in file but not in DB):\n";
-$missingCount = 0;
-foreach ($fileRecords as $fRec) {
-    $found = false;
-    foreach ($tableRecords as $tRec) {
-        $match = true;
-        foreach ($importCols as $col) {
-            $v1 = $fRec[$col] ?? '';
-            $v2 = $tRec[$col] ?? '';
-            if ($v1 !== $v2) { $match = false; break; }
-        }
-        if ($match) { $found = true; break; }
-    }
-    if (!$found) {
-        $missingCount++;
-        if ($missingCount <= 10) {
-            echo "  File row {$fRec['source_row']}: site_code={$fRec['site_code']}, locality={$fRec['locality']}\n";
-        }
-    }
-}
-if ($missingCount > 10) echo "  ... and " . ($missingCount - 10) . " more\n";
-echo "Total missing: $missingCount\n\n";
-
-// Find extra table rows
-echo "Extra in table (not in file):\n";
-$extraCount = 0;
-foreach ($tableRecords as $tRec) {
-    $found = false;
-    foreach ($fileRecords as $fRec) {
-        $match = true;
-        foreach ($importCols as $col) {
-            $v1 = $fRec[$col] ?? '';
-            $v2 = $tRec[$col] ?? '';
-            if ($v1 !== $v2) { $match = false; break; }
-        }
-        if ($match) { $found = true; break; }
-    }
-    if (!$found) {
-        $extraCount++;
-        if ($extraCount <= 10) {
-            echo "  DB id={$tRec['id']}: site_code={$tRec['site_code']}, locality={$tRec['locality']}\n";
-        }
-    }
-}
-if ($extraCount > 10) echo "  ... and " . ($extraCount - 10) . " more\n";
-echo "Total extra: $extraCount\n\n";
-
-// Check blank handling
-echo "Blank Site Code in table:\n";
-$r = mysqli_query($con, "SELECT COUNT(*) AS c FROM tblfwfa WHERE site_code = '' OR site_code IS NULL");
-echo "  " . mysqli_fetch_assoc($r)['c'] . " rows\n";
-$r = mysqli_query($con, "SELECT COUNT(*) AS c FROM tblfwfa WHERE item_no = '' OR item_no IS NULL OR item_no = '0'");
-echo "  Blank/zero Item No: " . mysqli_fetch_assoc($r)['c'] . " rows\n\n";
-
-// Check unique index behavior with blanks
-echo "Unique index behavior with blanks:\n";
-$r = mysqli_query($con, "SELECT COUNT(*) AS c FROM tblfwfa WHERE site_code = '' AND item_no = '' OR site_code IS NULL AND item_no IS NULL");
-echo "  Rows with blank site_code AND blank item_no: " . mysqli_fetch_assoc($r)['c'] . "\n\n";
+$zip->close();
 

@@ -6,12 +6,12 @@ $user = getenv('DB_USER') ?: 'root';
 $pass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
 $db   = getenv('DB_NAME') ?: 'dict_proj';
 
-$candidatePorts = [getenv('DB_PORT'), 4306, 3306];
+$candidatePorts = [getenv('DB_PORT'), 3306, 4306];
 $candidatePorts = array_values(array_unique(array_filter($candidatePorts)));
 
 $port = null;
 foreach ($candidatePorts as $candidate) {
-    $socket = @fsockopen($host, (int)$candidate, $errno, $errstr, 1);
+    $socket = @fsockopen($host, (int)$candidate, $errno, $errstr, 3);
     if ($socket) {
         fclose($socket);
         $port = (int)$candidate;

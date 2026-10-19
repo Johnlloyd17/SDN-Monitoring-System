@@ -418,19 +418,6 @@ if (!isset($_SESSION['role'])) {
                         <th rowspan="3">Link Type</th>
                         <th colspan="14" class="grp">Status</th>
                         <th rowspan="3">Contact Details</th>
-                        <!-- Extra columns not in spreadsheet -->
-                        <th rowspan="3">Connection Type</th>
-                        <th rowspan="3">Down Time</th>
-                        <th rowspan="3">Connectivity Status</th>
-                        <th rowspan="3">Area Classification</th>
-                        <th rowspan="3">With DICT Free WiFi</th>
-                        <th rowspan="3">Last Monitored</th>
-                        <th rowspan="3">Monitoring Notes</th>
-                        <th rowspan="3">Replacement Form File</th>
-                        <th rowspan="3">Conforme File</th>
-                        <th rowspan="3">UAT File</th>
-                        <th rowspan="3">Additional UAT</th>
-                        <th colspan="2" class="grp">Site Coordinators</th>
                         <?php if ($isAdmin) { ?>
                             <th rowspan="3" style="width: 80px !important;">Option</th>
                         <?php } ?>
@@ -455,14 +442,6 @@ if (!isset($_SESSION['role'])) {
                     </tr>
                     <!-- Row 3: Group sub-headers + 14 AM/PM under Status -->
                     <tr class="grp-sub">
-                        <th>Date of Activation</th>
-                        <th>Current Date of Acceptance</th>
-                        <th>Latitude</th>
-                        <th>Longitude</th>
-                        <th>Procurement Initiative</th>
-                        <th>Installation Type</th>
-                        <th>UAT</th>
-                        <th>Conforme</th>
                         <th>AM</th><th>PM</th>
                         <th>AM</th><th>PM</th>
                         <th>AM</th><th>PM</th>
@@ -470,13 +449,12 @@ if (!isset($_SESSION['role'])) {
                         <th>AM</th><th>PM</th>
                         <th>AM</th><th>PM</th>
                         <th>AM</th><th>PM</th>
-                        <th>Name (Site Coordinators)</th>
                         <th>Contact Details</th>
                     </tr>
                 </thead>
                 <tbody id="tableBody">
                     <tr>
-                        <td colspan="<?php echo $isAdmin ? 54 : 52; ?>" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td>
+                        <td colspan="<?php echo $isAdmin ? 37 : 36; ?>" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td>
                     </tr>
                 </tbody>
             </table>
@@ -830,7 +808,7 @@ include "../footer.php"; ?>
 
             function renderTable(rows) {
                 var tbody = document.getElementById('tableBody');
-                var colspan = isAdmin ? 54 : 52;
+                var colspan = isAdmin ? 37 : 36;
                 if (!rows || rows.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="' + colspan + '" class="text-center">No records found.</td></tr>';
                     return;
@@ -880,20 +858,7 @@ include "../footer.php"; ?>
                         cell(row.status_2026_10_14_pm) +
                         cell(row.status_2026_10_15_am) +
                         cell(row.status_2026_10_15_pm) +
-                        cell(row.contact_details) +
-                        cell(row.connection_type) +
-                        cell(row.down_time) +
-                        cell(row.connectivity_status) +
-                        cell(row.area_classification) +
-                        cell(row.with_dict_free_wifi) +
-                        cell(row.last_monitored_at) +
-                        cell(row.monitoring_notes) +
                         cell(row.link_type) +
-                        linkCell(row.replacement_form_file) +
-                        linkCell(row.conforme_file) +
-                        linkCell(row.uat_file) +
-                        linkCell(row.additional_uat) +
-                        cell(row.site_coordinator_name) +
                         cell(row.contact_details);
                     if (isAdmin) {
                         html += '<td class="option-buttons">' +
