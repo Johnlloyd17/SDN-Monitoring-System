@@ -11,6 +11,12 @@ if (!isset($_SESSION['role'])) {
     ob_start();
     include('../head_css.php');
     $isAdmin = ($_SESSION['role'] === 'Administrator' || $_SESSION['username'] === 'fwfasdn');
+
+    $statusList = [];
+    $statusQ = mysqli_query($con, "SELECT name, color FROM fw4a_status_types WHERE is_active = 1 ORDER BY sort_order");
+    while ($s = mysqli_fetch_assoc($statusQ)) {
+        $statusList[$s['name']] = $s['color'];
+    }
 ?>
 
     <body class="skin-black">
@@ -59,7 +65,7 @@ if (!isset($_SESSION['role'])) {
                                                                         <?php
                                                                         if (isset($_POST['locality']) && $_POST['locality'] != '') {
                                                                             $locality = mysqli_real_escape_string($con, $_POST['locality']);
-                                                                            $barangayWithWifiQuery = "SELECT COUNT(DISTINCT barangay) AS barangay_with_wifi FROM tblfwfa WHERE locality = '$locality' AND status = 'Active'";
+                                                                            $barangayWithWifiQuery = "SELECT COUNT(DISTINCT t.barangay) AS barangay_with_wifi FROM tblfwfa t JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE t.locality = '$locality' AND st.name = 'Active'";
                                                                             $wifiResult = mysqli_query($con, $barangayWithWifiQuery);
                                                                             $wifiCount = mysqli_fetch_assoc($wifiResult)['barangay_with_wifi'];
 
@@ -78,7 +84,7 @@ if (!isset($_SESSION['role'])) {
                                                                             $totalMunicipalitiesResult = mysqli_query($con, $totalMunicipalitiesQuery);
                                                                             $totalMunicipalitiesCount = mysqli_fetch_assoc($totalMunicipalitiesResult)['total_municipalities'];
 
-                                                                            $activeMunicipalitiesQuery = "SELECT COUNT(DISTINCT locality) AS active_municipalities FROM tblfwfa WHERE status = 'Active'";
+                                                                            $activeMunicipalitiesQuery = "SELECT COUNT(DISTINCT t.locality) AS active_municipalities FROM tblfwfa t JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE st.name = 'Active'";
                                                                             $activeMunicipalitiesResult = mysqli_query($con, $activeMunicipalitiesQuery);
                                                                             $activeMunicipalitiesCount = mysqli_fetch_assoc($activeMunicipalitiesResult)['active_municipalities'];
 
@@ -110,7 +116,7 @@ if (!isset($_SESSION['role'])) {
                                                                 if (isset($_POST['barangay']) && $_POST['barangay'] != '') {
                                                                     echo 'N/A';
                                                                 } else {
-                                                                    $totalBarangaysWithWifiQuery = "SELECT COUNT(DISTINCT barangay, locality) AS barangays_with_wifi FROM tblfwfa WHERE status = 'Active'";
+                                                                    $totalBarangaysWithWifiQuery = "SELECT COUNT(DISTINCT t.barangay, t.locality) AS barangays_with_wifi FROM tblfwfa t JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE st.name = 'Active'";
                                                                     $wifiCountResult = mysqli_query($con, $totalBarangaysWithWifiQuery);
                                                                     $wifiCount = mysqli_fetch_assoc($wifiCountResult)['barangays_with_wifi'];
 
@@ -148,7 +154,7 @@ if (!isset($_SESSION['role'])) {
                                                                 $localityFilter = !empty($_POST['locality']) ? " AND locality = '" . mysqli_real_escape_string($con, $_POST['locality']) . "'" : '';
                                                                 $barangayFilter = !empty($_POST['barangay']) ? " AND barangay = '" . mysqli_real_escape_string($con, $_POST['barangay']) . "'" : '';
 
-                                                                $filterQuery = "SELECT COUNT(*) AS active_access_points FROM tblfwfa WHERE status = 'Active'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
+                                                                $filterQuery = "SELECT COUNT(*) AS active_access_points FROM tblfwfa t JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE st.name = 'Active'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
                                                                 $q = mysqli_query($con, $filterQuery);
                                                                 $result = mysqli_fetch_assoc($q);
                                                                 echo $result['active_access_points'];
@@ -170,7 +176,7 @@ if (!isset($_SESSION['role'])) {
                                                 <span class="info-box-text">Inactive Access Points</span>
                                                 <span class="info-box-number"><span id="statInactive">
                                                         <?php
-                                                        $filterQuery = "SELECT COUNT(*) AS Inactive_access_points FROM tblfwfa WHERE status = 'Inactive'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
+                                                        $filterQuery = "SELECT COUNT(*) AS Inactive_access_points FROM tblfwfa t JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE st.name = 'Inactive'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
                                                         $q = mysqli_query($con, $filterQuery);
                                                         $result = mysqli_fetch_assoc($q);
                                                         echo $result['Inactive_access_points'];
@@ -392,37 +398,37 @@ if (!isset($_SESSION['role'])) {
         <div class="box-body table-responsive">
             <table id="table" class="table table-bordered">
                 <thead>
-                    <!-- Row 1: Main headers (rowspan=3 for plain, rowspan=2 for groups, colspan=14 for Status) -->
+                    <!-- Row 1: Main headers (rowspan=2 for plain, colspan=2 for groups, rowspan=2 for Strategy/Link Type/Status/Contact Details) -->
                     <tr class="grp-row">
                         <?php if ($isAdmin) { ?>
-                            <th rowspan="3" style="width: 20px !important;"><input type="checkbox" id="cbxMain" /></th>
+                            <th rowspan="2" style="width: 20px !important;"><input type="checkbox" id="cbxMain" /></th>
                         <?php } ?>
-                        <th rowspan="3">Item No.</th>
-                        <th rowspan="3">Locality</th>
-                        <th rowspan="3">Barangay</th>
-                        <th rowspan="3">District</th>
-                        <th rowspan="3">Transport Location</th>
-                        <th rowspan="3">Transport Type</th>
-                        <th rowspan="3">Site Code</th>
-                        <th rowspan="3">New Renamed</th>
-                        <th rowspan="3">Site Locations</th>
-                        <th rowspan="3" class="grp-narrow">Transfer/New Locations</th>
-                        <th rowspan="3" class="grp-narrow">Remarks</th>
-                        <th rowspan="3">Nationwide ID</th>
-                        <th rowspan="3">Site Type</th>
+                        <th rowspan="2">Item No.</th>
+                        <th rowspan="2">Locality</th>
+                        <th rowspan="2">Barangay</th>
+                        <th rowspan="2">District</th>
+                        <th rowspan="2">Transport Location</th>
+                        <th rowspan="2">Transport Type</th>
+                        <th rowspan="2">Site Code</th>
+                        <th rowspan="2">New Renamed</th>
+                        <th rowspan="2">Site Locations</th>
+                        <th rowspan="2" class="grp-narrow">Transfer/New Locations</th>
+                        <th rowspan="2" class="grp-narrow">Remarks</th>
+                        <th rowspan="2">Nationwide ID</th>
+                        <th rowspan="2">Site Type</th>
                         <th colspan="2" class="grp">Date of Activation</th>
                         <th colspan="2" class="grp">Coordinates</th>
                         <th colspan="2" class="grp">Procurement Initiative</th>
                         <th colspan="2" class="grp">Documents</th>
-                        <th rowspan="3">Strategy</th>
-                        <th rowspan="3">Link Type</th>
-                        <th colspan="14" class="grp">Status</th>
-                        <th rowspan="3">Contact Details</th>
+                        <th rowspan="2">Strategy</th>
+                        <th rowspan="2">Link Type</th>
+                        <th rowspan="2">Status</th>
+                        <th rowspan="2">Contact Details</th>
                         <?php if ($isAdmin) { ?>
-                            <th rowspan="3" style="width: 80px !important;">Option</th>
+                            <th rowspan="2" style="width: 80px !important;">Option</th>
                         <?php } ?>
                     </tr>
-                    <!-- Row 2: Group sub-headers + 7 dates under Status -->
+                    <!-- Row 2: Group sub-headers (8 sub-columns under the 4 groups) -->
                     <tr class="grp-sub">
                         <th>Date of Activation</th>
                         <th>Current Date of Acceptance</th>
@@ -432,29 +438,11 @@ if (!isset($_SESSION['role'])) {
                         <th>Installation Type</th>
                         <th>UAT</th>
                         <th>Conforme</th>
-                        <th>2026-10-06</th>
-                        <th>2026-10-07</th>
-                        <th>2026-10-08</th>
-                        <th>2026-10-12</th>
-                        <th>2026-10-13</th>
-                        <th>2026-10-14</th>
-                        <th>2026-10-15</th>
-                    </tr>
-                    <!-- Row 3: Group sub-headers + 14 AM/PM under Status -->
-                    <tr class="grp-sub">
-                        <th>AM</th><th>PM</th>
-                        <th>AM</th><th>PM</th>
-                        <th>AM</th><th>PM</th>
-                        <th>AM</th><th>PM</th>
-                        <th>AM</th><th>PM</th>
-                        <th>AM</th><th>PM</th>
-                        <th>AM</th><th>PM</th>
-                        <th>Contact Details</th>
                     </tr>
                 </thead>
                 <tbody id="tableBody">
                     <tr>
-                        <td colspan="<?php echo $isAdmin ? 37 : 36; ?>" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td>
+                        <td colspan="<?php echo $isAdmin ? 27 : 25; ?>" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td>
                     </tr>
                 </tbody>
             </table>
@@ -777,7 +765,7 @@ include "../footer.php"; ?>
             function loadData(page) {
                 currentPage = page || 1;
                 var f = getFilters();
-                var colspan = isAdmin ? 54 : 52;
+                var colspan = isAdmin ? 27 : 25;
                 var params = 'page=' + currentPage +
                     '&per_page=' + perPage +
                     '&search=' + encodeURIComponent(f.search) +
@@ -808,7 +796,7 @@ include "../footer.php"; ?>
 
             function renderTable(rows) {
                 var tbody = document.getElementById('tableBody');
-                var colspan = isAdmin ? 37 : 36;
+                var colspan = isAdmin ? 27 : 25;
                 if (!rows || rows.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="' + colspan + '" class="text-center">No records found.</td></tr>';
                     return;
@@ -828,12 +816,11 @@ include "../footer.php"; ?>
                         cell(row.district) +
                         transportCell(row.transport_location, id) +
                         cell(row.transport_type) +
-                        cell(row.site_code) +
+                        '<td><a href="javascript:void(0);" class="detailLink" data-id="' + id + '" title="' + escHtml(row.site_code) + '">' + disp(row.site_code) + '</a></td>' +
                         cell(row.new_renamed) +
                         cell(row.site_locations) +
                         cell(row.transfer_new_locations) +
                         cell(row.remarks) +
-                        '<td><a href="javascript:void(0);" class="detailLink" data-id="' + id + '" title="' + escHtml(row.site_code) + '">' + disp(row.site_code) + '</a></td>' +
                         cell(row.nationwide_id) +
                         cell(row.site_type) +
                         cell(row.date_of_activation) +
@@ -844,21 +831,9 @@ include "../footer.php"; ?>
                         cell(row.installation_type) +
                         boolCell(row.uat) +
                         boolCell(row.conforme) +
-                        cell(row.status_2026_10_06_am) +
-                        cell(row.status_2026_10_06_pm) +
-                        cell(row.status_2026_10_07_am) +
-                        cell(row.status_2026_10_07_pm) +
-                        cell(row.status_2026_10_08_am) +
-                        cell(row.status_2026_10_08_pm) +
-                        cell(row.status_2026_10_12_am) +
-                        cell(row.status_2026_10_12_pm) +
-                        cell(row.status_2026_10_13_am) +
-                        cell(row.status_2026_10_13_pm) +
-                        cell(row.status_2026_10_14_am) +
-                        cell(row.status_2026_10_14_pm) +
-                        cell(row.status_2026_10_15_am) +
-                        cell(row.status_2026_10_15_pm) +
+                        cell(row.strategy) +
                         cell(row.link_type) +
+                        statusBadgeCell(row.status_name, row.status_color) +
                         cell(row.contact_details);
                     if (isAdmin) {
                         html += '<td class="option-buttons">' +
@@ -870,6 +845,12 @@ include "../footer.php"; ?>
                     html += '</tr>';
                 });
                 tbody.innerHTML = html;
+            }
+
+            function statusBadgeCell(statusName, statusColor) {
+                var color = statusColor || getStatusColor(statusName);
+                var name = (statusName !== null && statusName !== undefined && statusName !== '') ? escHtml(statusName) : '&mdash;';
+                return '<td class="text-center"><span class="status-badge" style="background:' + color + '; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; display:inline-block;">' + name + '</span></td>';
             }
 
             function disp(v) {
@@ -1480,19 +1461,10 @@ include "../footer.php"; ?>
             var searchDebounceTimer = null;
             var activeStatusFilter = 'All';
 
-            var statusColors = {
-                'Active':             '#27ae60',
-                'Inactive':           '#7f8c8d',
-                'Ongoing':            '#3498db',
-                'Terminated':         '#c0392b',
-                'Deactivated':        '#e67e22',
-                'Ongoing Acceptance': '#9b59b6',
-                'For Installation':   '#1abc9c',
-                'Other':              '#bdc3c7'
-            };
+            var statusColors = <?php echo json_encode($statusList); ?>;
 
             function getStatusColor(status) {
-                return statusColors[status] || statusColors['Other'];
+                return statusColors[status] || '#999999';
             }
 
             function initMap() {
@@ -1768,22 +1740,10 @@ include "../footer.php"; ?>
                 var select = document.getElementById('mapStatusFilter');
                 if (!select) return;
 
-                var orderedStatuses = [];
-
-                for (var known in statusColors) {
-                    orderedStatuses.push(known);
-                }
-
-                currentMapPoints.forEach(function(p) {
-                    if (p.status && orderedStatuses.indexOf(p.status) === -1) {
-                        orderedStatuses.push(p.status);
-                    }
-                });
-
                 var html = '<option value="All">All Statuses</option>';
-                orderedStatuses.forEach(function(s) {
-                    html += '<option value="' + escHtml(s) + '">' + escHtml(s) + '</option>';
-                });
+                for (var status in statusColors) {
+                    html += '<option value="' + escHtml(status) + '">' + escHtml(status) + '</option>';
+                }
                 select.innerHTML = html;
                 select.value = activeStatusFilter;
             }
@@ -2775,6 +2735,14 @@ include "../footer.php"; ?>
         .bool-no {
             background-color: #fdecea;
             color: #c62828;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #fff !important;
         }
         .file-link {
             color: #3c8dbc;

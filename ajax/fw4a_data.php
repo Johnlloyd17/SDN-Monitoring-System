@@ -21,8 +21,9 @@ $barangay = isset($_GET['barangay']) ? trim($_GET['barangay']) : '';
 $sort = isset($_GET['sort']) ? trim($_GET['sort']) : 'locality';
 $order = isset($_GET['order']) ? strtoupper($_GET['order']) : 'ASC';
 
-$allowedSorts = ['item_no','locality','barangay','district','transport_location','transport_type','site_locations','transfer_new_locations','site_code','nationwide_id','site_type','date_of_activation','current_date_of_acceptance','latitude','longitude','procurement_initiative','installation_type','uat','conforme','strategy','status','link_type','site_coordinator_name','contact_details','remarks'];
+$allowedSorts = ['item_no','locality','barangay','district','transport_location','transport_type','site_locations','transfer_new_locations','site_code','nationwide_id','site_type','date_of_activation','current_date_of_acceptance','latitude','longitude','procurement_initiative','installation_type','uat','conforme','strategy','status','status_name','link_type','site_coordinator_name','contact_details','remarks'];
 if (!in_array($sort, $allowedSorts)) $sort = 'locality';
+if ($sort === 'status') $sort = 'st.name';
 if (!in_array($order, ['ASC','DESC'])) $order = 'ASC';
 
 $where = ["locality != ''"];
@@ -30,10 +31,10 @@ $params = [];
 $types = '';
 
 if ($search !== '') {
-    $where[] = "(item_no LIKE ? OR locality LIKE ? OR barangay LIKE ? OR district LIKE ? OR transport_location LIKE ? OR transport_type LIKE ? OR site_locations LIKE ? OR transfer_new_locations LIKE ? OR site_code LIKE ? OR nationwide_id LIKE ? OR site_type LIKE ? OR date_of_activation LIKE ? OR current_date_of_acceptance LIKE ? OR latitude LIKE ? OR longitude LIKE ? OR procurement_initiative LIKE ? OR installation_type LIKE ? OR uat LIKE ? OR conforme LIKE ? OR strategy LIKE ? OR status LIKE ? OR link_type LIKE ? OR replacement_form_file LIKE ? OR conforme_file LIKE ? OR uat_file LIKE ? OR additional_uat LIKE ? OR site_coordinator_name LIKE ? OR contact_details LIKE ? OR remarks LIKE ?)";
+    $where[] = "(item_no LIKE ? OR locality LIKE ? OR barangay LIKE ? OR district LIKE ? OR transport_location LIKE ? OR transport_type LIKE ? OR site_locations LIKE ? OR transfer_new_locations LIKE ? OR site_code LIKE ? OR nationwide_id LIKE ? OR site_type LIKE ? OR date_of_activation LIKE ? OR current_date_of_acceptance LIKE ? OR latitude LIKE ? OR longitude LIKE ? OR procurement_initiative LIKE ? OR installation_type LIKE ? OR uat LIKE ? OR conforme LIKE ? OR strategy LIKE ? OR st.name LIKE ? OR link_type LIKE ? OR replacement_form_file LIKE ? OR conforme_file LIKE ? OR uat_file LIKE ? OR additional_uat LIKE ? OR site_coordinator_name LIKE ? OR contact_details LIKE ? OR remarks LIKE ?)";
     $s = "%$search%";
-    $params = array_merge($params, [$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s]);
-    $types .= str_repeat('s', 29);
+    $params = array_merge($params, [$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s,$s]);
+    $types .= str_repeat('s', 30);
 }
 if ($strategy !== '') {
     $where[] = "strategy = ?";
@@ -59,7 +60,7 @@ if ($barangay !== '') {
 $whereClause = implode(' AND ', $where);
 
 if (isset($_GET['get_ids']) && $_GET['get_ids'] === '1') {
-    $idQuery = "SELECT id FROM tblfwfa WHERE $whereClause";
+    $idQuery = "SELECT t.id FROM tblfwfa t LEFT JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE $whereClause";
     $idStmt = mysqli_prepare($con, $idQuery);
     if ($types !== '') {
         mysqli_stmt_bind_param($idStmt, $types, ...$params);
@@ -75,7 +76,7 @@ if (isset($_GET['get_ids']) && $_GET['get_ids'] === '1') {
     exit;
 }
 
-$countQuery = "SELECT COUNT(*) AS total FROM tblfwfa WHERE $whereClause";
+$countQuery = "SELECT COUNT(*) AS total FROM tblfwfa t LEFT JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE $whereClause";
 $countStmt = mysqli_prepare($con, $countQuery);
 if ($types !== '') {
     mysqli_stmt_bind_param($countStmt, $types, ...$params);
@@ -87,7 +88,7 @@ $total = intval($totalRow['total']);
 $totalPages = max(1, ceil($total / $perPage));
 mysqli_stmt_close($countStmt);
 
-$dataQuery = "SELECT * FROM tblfwfa WHERE $whereClause ORDER BY $sort $order LIMIT ? OFFSET ?";
+$dataQuery = "SELECT t.*, st.name AS status_name, st.color AS status_color FROM tblfwfa t LEFT JOIN fw4a_status_types st ON st.id = t.status_type_id WHERE $whereClause ORDER BY $sort $order LIMIT ? OFFSET ?";
 $dataTypes = $types . 'ii';
 $dataParams = array_merge($params, [$perPage, $offset]);
 $dataStmt = mysqli_prepare($con, $dataQuery);

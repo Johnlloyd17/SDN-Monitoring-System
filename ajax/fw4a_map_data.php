@@ -42,11 +42,13 @@ if ($barangay !== '') {
 
 $whereClause = implode(' AND ', $where);
 
-$query = "SELECT id, latitude, longitude, locality, barangay, district,
-                 site_locations, site_type, site_code, nationwide_id, strategy, status, remarks
-          FROM tblfwfa
+$query = "SELECT t.id, t.latitude, t.longitude, t.locality, t.barangay, t.district,
+                 t.site_locations, t.site_type, t.site_code, t.nationwide_id, t.strategy,
+                 st.name AS status, t.remarks
+          FROM tblfwfa t
+          LEFT JOIN fw4a_status_types st ON st.id = t.status_type_id
           WHERE $whereClause
-          ORDER BY locality ASC";
+          ORDER BY t.locality ASC";
 
 $stmt = mysqli_prepare($con, $query);
 if ($types !== '') {
