@@ -8,30 +8,24 @@ set_time_limit(300);
 include "../connection.php";
 
 // Valid ENUM values for this table
-$VALID_STATUS = ['Active', 'Inactive', 'Ongoing', 'Assist', 'Terminated', 'Deactivated', 'Ongoing Acceptance', 'For Installation', 'For Transfer'];
+$VALID_STATUS = ['Active', 'Inactive', 'Ongoing', 'Assist', 'Terminated', 'Deactivated', 'Ongoing Acceptance', 'For Installation', 'For Transfer', 'No Data'];
 $VALID_PROCUREMENT_INITIATIVE = ['Centrally Procured', 'Regional Procured'];
 $VALID_INSTALLATION_TYPE = ['Region Initiated', 'Manage Service'];
 
-// A..AL template positions (0-based col index => DB field), matching spreadsheet "FW4A - Updated SDN Monitoring"
+// CSV positional fallback, matching the exported column order.
 $FIELD_BY_COL = [
     0  => 'item_no', 1 => 'locality', 2 => 'barangay', 3 => 'district',
     4  => 'transport_location', 5 => 'transport_type', 6 => 'site_code',
     7  => 'new_renamed', 8 => 'site_locations', 9 => 'transfer_new_locations',
-    10 => 'remarks', 11 => 'nationwide_id', 12 => 'site_type',
-    13 => 'date_of_activation', 14 => 'current_date_of_acceptance',
-    15 => 'latitude', 16 => 'longitude',
-    17 => 'procurement_initiative', 18 => 'installation_type',
-    19 => 'uat', 20 => 'conforme',
-    21 => 'strategy', 22 => 'link_type',
-    // Status columns (14 columns for 7 dates x AM/PM)
-    23 => 'status_2026_10_06_am', 24 => 'status_2026_10_06_pm',
-    25 => 'status_2026_10_07_am', 26 => 'status_2026_10_07_pm',
-    27 => 'status_2026_10_08_am', 28 => 'status_2026_10_08_pm',
-    29 => 'status_2026_10_12_am', 30 => 'status_2026_10_12_pm',
-    31 => 'status_2026_10_13_am', 32 => 'status_2026_10_13_pm',
-    33 => 'status_2026_10_14_am', 34 => 'status_2026_10_14_pm',
-    35 => 'status_2026_10_15_am', 36 => 'status_2026_10_15_pm',
-    37 => 'contact_details',
+    10 => 'serial_number', 11 => 'remarks', 12 => 'nationwide_id', 13 => 'site_type',
+    14 => 'date_of_activation', 15 => 'current_date_of_acceptance', 16 => 'latitude', 17 => 'longitude',
+    18 => 'procurement_initiative', 19 => 'installation_type', 20 => 'uat', 21 => 'conforme',
+    22 => 'strategy', 23 => 'link_type', 24 => 'downtime_logs', 25 => 'status',
+    26 => 'contact_details', 27 => 'connection_type', 28 => 'down_time',
+    29 => 'connectivity_status', 30 => 'area_classification', 31 => 'with_dict_free_wifi',
+    32 => 'last_monitored_at', 33 => 'monitoring_notes', 34 => 'replacement_form_file',
+    35 => 'conforme_file', 36 => 'uat_file', 37 => 'additional_uat',
+    38 => 'site_coordinator_name', 39 => 'contact_details', 40 => 'source_sheet',
 ];
 
 // Header labels (normalized) → DB field
@@ -42,6 +36,7 @@ $LABEL_MAP = [
     'site code' => 'site_code', 'new renamed' => 'new_renamed',
     'site locations' => 'site_locations', 'sitelocations' => 'site_locations',
     'transfer new locations' => 'transfer_new_locations', 'transfer new location' => 'transfer_new_locations',
+    'serial number' => 'serial_number',
     'remarks' => 'remarks', 'nationwide id' => 'nationwide_id',
     'site type' => 'site_type',
     'date of activation' => 'date_of_activation', 'dateactivated' => 'date_of_activation',
@@ -51,14 +46,23 @@ $LABEL_MAP = [
     'installation type' => 'installation_type',
     'uat' => 'uat', 'conforme' => 'conforme',
     'strategy' => 'strategy', 'link type' => 'link_type',
-    // Status columns - will match by position in spreadsheet
-    'status' => 'status', // fallback
+    'downtime logs' => 'downtime_logs', 'downtime log' => 'downtime_logs',
+    'status' => 'status',
     'replacement form file' => 'replacement_form_file',
     'conforme file' => 'conforme_file',
     'uat file' => 'uat_file', 'uat f ile' => 'uat_file',
     'additional uat' => 'additional_uat',
     'name' => 'site_coordinator_name', 'site coordinators' => 'site_coordinator_name',
     'contact details' => 'contact_details',
+];
+
+// Columns that must be present by header name. Status dates are checked separately.
+$REQUIRED_FIELDS = [
+    'item_no', 'locality', 'barangay', 'district', 'transport_location', 'transport_type',
+    'site_code', 'new_renamed', 'site_locations', 'transfer_new_locations',
+    'serial_number', 'remarks', 'nationwide_id', 'site_type', 'date_of_activation',
+    'latitude', 'longitude', 'procurement_initiative', 'installation_type',
+    'uat', 'conforme', 'strategy', 'link_type', 'downtime_logs', 'contact_details',
 ];
 
 function isValidFileExtension($filename) {
@@ -102,6 +106,30 @@ function parseDate($value) {
     return null;
 }
 
+// Coordinate parser: decimal, decimal with degree mark, D/M/S, or slash-as-decimal.
+function parseCoordinate($value) {
+    $v = trim((string)$value);
+    if ($v === '') return null;
+    $v = str_replace(['º', '′', '″'], ['°', "'", '"'], $v);
+    $v = preg_replace('/\s+/', ' ', $v);
+
+    $plain = trim(str_replace('°', '', $v));
+    if (is_numeric($plain)) return floatval($plain);
+
+    if (preg_match('/^(-?\d+)\s*[\/\\\\]\s*(\d+)$/', $v, $m)) {
+        return floatval($m[1] . '.' . $m[2]);
+    }
+
+    if (preg_match('/^(-?\d+)\s*°\s*(\d+)\s*\'\s*(\d+(?:\.\d+)?)\s*"\s*([NSEW])?$/i', $v, $m)) {
+        $deg = floatval($m[1]);
+        $val = abs($deg) + floatval($m[2]) / 60 + floatval($m[3]) / 3600;
+        $hemi = isset($m[4]) ? strtoupper($m[4]) : '';
+        if ($deg < 0 || $hemi === 'S' || $hemi === 'W') $val = -$val;
+        return $val;
+    }
+    return null;
+}
+
 // Normalize TRUE/FALSE / Yes/No / 1/0 / checkbox values to 1 or 0. Empty -> null.
 function normalizeBool($value) {
     $v = strtoupper(trim((string)$value));
@@ -112,16 +140,36 @@ function normalizeBool($value) {
 }
 
 /**
+ * Resolve a status label against fw4a_status_types by trimmed, case-insensitive text.
+ * Unknown values are reported with the row tag and fall back to No Data; no status is created.
+ * Returns [id, canonicalName].
+ */
+function fw4a_resolve_status_type($con, $name, $tag, &$warnings) {
+    $name = trim((string)$name);
+    if ($name === '') $name = 'No Data';
+    $esc = function ($s) use ($con) { return mysqli_real_escape_string($con, (string)$s); };
+    $r = mysqli_query($con, "SELECT id, name FROM fw4a_status_types WHERE LOWER(TRIM(name)) = LOWER('" . $esc($name) . "') LIMIT 1");
+    if ($r) {
+        $row = mysqli_fetch_assoc($r);
+        if ($row) return [intval($row['id']), $row['name']];
+    }
+    $warnings[] = ($tag !== '' ? "$tag, " : '') . "status [$name] not found in fw4a_status_types — set No Data";
+    $r = mysqli_query($con, "SELECT id, name FROM fw4a_status_types WHERE LOWER(TRIM(name)) = LOWER('no data') LIMIT 1");
+    if ($r) {
+        $row = mysqli_fetch_assoc($r);
+        if ($row) return [intval($row['id']), $row['name']];
+    }
+    return [null, 'No Data'];
+}
+
+/**
  * saveRow: insert one FW4A row from a FIELD-KEYED record.
  *
- * Per-cell validation is LENIENT: an invalid value (bad ENUM, non-numeric
- * coordinate, unparseable date, unknown boolean marker) leaves that one field
- * NULL and logs a warning — the row is still inserted. Only a hard DB error
- * rejects the row (hardError returned).
- *
- * Returns true on success, false on hard DB error (hardError filled).
+ * Returns ['ok', newId] on insert, ['duplicate', existingId] when the natural
+ * key already exists, or false on a hard DB error (hardError filled).
+ * Status values are written separately to tblfwfa_status_history.
  */
-function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &$hardError, $sourceSheet = 'Unknown') {
+function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &$hardError, $sourceSheet = 'Unknown', $rowLabel = '') {
     $g = function ($f) use ($rec) { return trim((string)($rec[$f] ?? '')); };
 
     $item_no    = $g('item_no');
@@ -132,6 +180,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $transportType     = $g('transport_type');
     $siteLocations     = $g('site_locations');
     $transferNew       = $g('transfer_new_locations');
+    $serialNumber      = $g('serial_number');
     $remarks           = $g('remarks');
     $siteCode     = $g('site_code');
     $nationwideId = $g('nationwide_id');
@@ -143,8 +192,8 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $uatRaw       = $g('uat');
     $conformeRaw  = $g('conforme');
     $strategy     = $g('strategy');
-    $status       = $g('status');
     $linkType     = $g('link_type');
+    $downtimeLogs = $g('downtime_logs');
     $replFile     = $g('replacement_form_file');
     $confFile     = $g('conforme_file');
     $uatFile      = $g('uat_file');
@@ -152,86 +201,63 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $coordName    = $g('site_coordinator_name');
     $contact      = $g('contact_details');
 
-    $tag = $item_no !== '' ? "item_no=$item_no" : '';
+    $tag = $item_no !== '' ? "item_no=$item_no" : ($siteCode !== '' ? "site_code=$siteCode" : '');
+    if ($rowLabel !== '') $tag = $tag !== '' ? "$rowLabel ($tag)" : $rowLabel;
 
     // Dates
     $actVal = parseDate($g('date_of_activation'));
     if ($g('date_of_activation') !== '' && $actVal === null) {
-        $warnings[] = ($tag ? "$tag, " : '') . "date_of_activation [" . $g('date_of_activation') . "] unparseable — set NULL";
+        $warnings[] = ($tag !== '' ? "$tag, " : '') . "date_of_activation [" . $g('date_of_activation') . "] unparseable — set NULL";
     }
     $accVal = parseDate($g('current_date_of_acceptance'));
     if ($g('current_date_of_acceptance') !== '' && $accVal === null) {
-        $warnings[] = ($tag ? "$tag, " : '') . "current_date_of_acceptance [" . $g('current_date_of_acceptance') . "] unparseable — set NULL";
+        $warnings[] = ($tag !== '' ? "$tag, " : '') . "current_date_of_acceptance [" . $g('current_date_of_acceptance') . "] unparseable — set NULL";
     }
 
     // Coordinates
     $lat = null; $lng = null;
     if ($latRaw !== '') {
-        if (!is_numeric($latRaw)) {
-            $warnings[] = ($tag ? "$tag, " : '') . "latitude [$latRaw] non-numeric — set NULL";
-        } elseif (floatval($latRaw) < -90 || floatval($latRaw) > 90) {
-            $warnings[] = ($tag ? "$tag, " : '') . "latitude [$latRaw] out of range — set NULL";
-        } else {
-            $lat = floatval($latRaw);
+        $lat = parseCoordinate($latRaw);
+        if ($lat === null) {
+            $warnings[] = ($tag !== '' ? "$tag, " : '') . "latitude [$latRaw] unparseable — set NULL";
+        } elseif ($lat < -90 || $lat > 90) {
+            $warnings[] = ($tag !== '' ? "$tag, " : '') . "latitude [$latRaw] out of range — set NULL";
+            $lat = null;
         }
     }
     if ($lngRaw !== '') {
-        if (!is_numeric($lngRaw)) {
-            $warnings[] = ($tag ? "$tag, " : '') . "longitude [$lngRaw] non-numeric — set NULL";
-        } elseif (floatval($lngRaw) < -180 || floatval($lngRaw) > 180) {
-            $warnings[] = ($tag ? "$tag, " : '') . "longitude [$lngRaw] out of range — set NULL";
-        } else {
-            $lng = floatval($lngRaw);
+        $lng = parseCoordinate($lngRaw);
+        if ($lng === null) {
+            $warnings[] = ($tag !== '' ? "$tag, " : '') . "longitude [$lngRaw] unparseable — set NULL";
+        } elseif ($lng < -180 || $lng > 180) {
+            $warnings[] = ($tag !== '' ? "$tag, " : '') . "longitude [$lngRaw] out of range — set NULL";
+            $lng = null;
         }
     }
 
     // ENUMs — invalid → NULL + warning
     if ($procurement !== '' && !in_array($procurement, $validProc, true)) {
-        $warnings[] = ($tag ? "$tag, " : '') . "procurement_initiative [$procurement] invalid — set NULL";
+        $warnings[] = ($tag !== '' ? "$tag, " : '') . "procurement_initiative [$procurement] invalid — set NULL";
         $procurement = '';
     }
     if ($installation !== '' && !in_array($installation, $validInst, true)) {
-        $warnings[] = ($tag ? "$tag, " : '') . "installation_type [$installation] invalid — set NULL";
+        $warnings[] = ($tag !== '' ? "$tag, " : '') . "installation_type [$installation] invalid — set NULL";
         $installation = '';
-    }
-    if ($status !== '' && !in_array($status, $validStatus, true)) {
-        $warnings[] = ($tag ? "$tag, " : '') . "status [$status] invalid — set NULL";
-        $status = '';
     }
 
     // Booleans — unconvertible marker → NULL + warning
     $uat = normalizeBool($uatRaw);
     if ($uatRaw !== '' && $uat === null) {
-        $warnings[] = ($tag ? "$tag, " : '') . "uat [$uatRaw] unrecognized — set NULL";
+        $warnings[] = ($tag !== '' ? "$tag, " : '') . "uat [$uatRaw] unrecognized — set NULL";
     }
     $conforme = normalizeBool($conformeRaw);
     if ($conformeRaw !== '' && $conforme === null) {
-        $warnings[] = ($tag ? "$tag, " : '') . "conforme [$conformeRaw] unrecognized — set NULL";
+        $warnings[] = ($tag !== '' ? "$tag, " : '') . "conforme [$conformeRaw] unrecognized — set NULL";
     }
 
-    $esc = function ($s) use ($con) { return mysqli_real_escape_string($con, $s); };
+    $esc = function ($s) use ($con) { return mysqli_real_escape_string($con, (string)$s); };
     $str = function ($s) use ($esc) { return $s !== '' ? "'" . $esc($s) . "'" : 'NULL'; };
     $num = function ($n) { return $n !== null ? (string)$n : 'NULL'; };
-
-    // Status columns
-    $statusCols = [
-        'status_2026_10_06_am', 'status_2026_10_06_pm',
-        'status_2026_10_07_am', 'status_2026_10_07_pm',
-        'status_2026_10_08_am', 'status_2026_10_08_pm',
-        'status_2026_10_12_am', 'status_2026_10_12_pm',
-        'status_2026_10_13_am', 'status_2026_10_13_pm',
-        'status_2026_10_14_am', 'status_2026_10_14_pm',
-        'status_2026_10_15_am', 'status_2026_10_15_pm',
-    ];
-    $statusVals = [];
-    foreach ($statusCols as $col) {
-        $v = $g($col);
-        if ($v !== '' && in_array($v, $validStatus, true)) {
-            $statusVals[] = "'" . $esc($v) . "'";
-        } else {
-            $statusVals[] = 'NULL';
-        }
-    }
 
     $newRenamed = $g('new_renamed');
     $connectionType = $g('connection_type');
@@ -242,43 +268,68 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $lastMonitoredAt = $g('last_monitored_at');
     $monitoringNotes = $g('monitoring_notes');
 
+    $siteCond = $siteCode !== '' ? "site_code = '" . $esc($siteCode) . "'" : 'site_code IS NULL';
+    $itemCond = $item_no !== '' ? 'item_no = ' . intval($item_no) : 'item_no IS NULL';
+    $locCond  = $siteLocations !== '' ? "site_locations = '" . $esc($siteLocations) . "'" : 'site_locations IS NULL';
+    $dup = @mysqli_query($con, "SELECT id FROM tblfwfa WHERE $siteCond AND $itemCond AND $locCond LIMIT 1");
+    if ($dup && ($dupRow = mysqli_fetch_assoc($dup))) return ['duplicate', intval($dupRow['id'])];
+
     $query = "INSERT INTO tblfwfa (
         item_no, locality, barangay, district, transport_location, transport_type,
-        site_code, new_renamed, site_locations, transfer_new_locations, remarks,
+        site_code, new_renamed, site_locations, transfer_new_locations, serial_number, remarks,
         nationwide_id, site_type,
         date_of_activation, current_date_of_acceptance, latitude, longitude,
         procurement_initiative, installation_type, uat, conforme, strategy, link_type,
-        status_2026_10_06_am, status_2026_10_06_pm,
-        status_2026_10_07_am, status_2026_10_07_pm,
-        status_2026_10_08_am, status_2026_10_08_pm,
-        status_2026_10_12_am, status_2026_10_12_pm,
-        status_2026_10_13_am, status_2026_10_13_pm,
-        status_2026_10_14_am, status_2026_10_14_pm,
-        status_2026_10_15_am, status_2026_10_15_pm,
+        downtime_logs,
         contact_details, connection_type, down_time, connectivity_status,
         area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
         replacement_form_file, conforme_file, uat_file, additional_uat,
-        site_coordinator_name, contact_details, source_sheet
+        site_coordinator_name, source_sheet
     ) VALUES (
         " . ($item_no !== '' ? intval($item_no) : 'NULL') . ", " . $str($locality) . ", " . $str($barangay) . ", " . $str($district) . ", "
         . $str($transportLocation) . ", " . $str($transportType) . ", "
-        . $str($siteCode) . ", " . $str($newRenamed) . ", " . $str($siteLocations) . ", " . $str($transferNew) . ", "
+        . $str($siteCode) . ", " . $str($newRenamed) . ", " . $str($siteLocations) . ", " . $str($transferNew) . ", " . $str($serialNumber) . ", "
         . $str($remarks) . ", " . $str($nationwideId) . ", " . $str($siteType) . ", "
         . ($actVal !== null ? "'$actVal'" : 'NULL') . ", " . ($accVal !== null ? "'$accVal'" : 'NULL') . ", " . $num($lat) . ", " . $num($lng) . ", "
         . $str($procurement) . ", " . $str($installation) . ", " . ($uat !== null ? (string)$uat : 'NULL') . ", " . ($conforme !== null ? (string)$conforme : 'NULL') . ", "
-        . $str($strategy) . ", " . $str($linkType) . ", "
-        . implode(', ', $statusVals) . ", "
+        . $str($strategy) . ", " . $str($linkType) . ", " . $str($downtimeLogs) . ", "
         . $str($contact) . ", " . $str($connectionType) . ", " . $str($downTime) . ", " . $str($connectivityStatus) . ", "
         . $str($areaClassification) . ", " . $str($withDictFreeWifi) . ", " . $str($lastMonitoredAt) . ", " . $str($monitoringNotes) . ", "
         . $str($replFile) . ", " . $str($confFile) . ", " . $str($uatFile) . ", " . $str($addUat) . ", "
-        . $str($coordName) . ", " . $str($contact) . ", " . $str($sourceSheet)
+        . $str($coordName) . ", " . $str($sourceSheet)
     . ")";
 
-    if (@mysqli_query($con, $query)) {
-        return true;
-    }
+    if (@mysqli_query($con, $query)) return ['ok', intval(mysqli_insert_id($con))];
     $hardError = mysqli_error($con);
     return false;
+}
+
+/**
+ * Upsert one AM/PM status cell per site into tblfwfa_status_history.
+ * Uses SELECT before INSERT/UPDATE (no INSERT IGNORE). Unknown status labels are
+ * reported and stored as No Data without creating a new status type.
+ */
+function fw4a_save_status_history($con, $fwfaId, $statusCells, $updatedBy, &$warnings, $tag) {
+    $fwfaId = intval($fwfaId);
+    if ($fwfaId <= 0 || empty($statusCells)) return 0;
+    $esc = function ($s) use ($con) { return mysqli_real_escape_string($con, (string)$s); };
+    $written = 0;
+    foreach ($statusCells as $cell) {
+        $date = $cell['date'];
+        $period = strtoupper($cell['period']);
+        $raw = trim((string)$cell['value']);
+        if ($raw === '' || !in_array($period, ['AM', 'PM'], true)) continue;
+        list($statusTypeId) = fw4a_resolve_status_type($con, $raw, ($tag !== '' ? "$tag, " : '') . "Status/$date/$period", $warnings);
+        if ($statusTypeId === null) continue;
+        $exists = @mysqli_query($con, "SELECT id FROM tblfwfa_status_history WHERE fwfa_id=$fwfaId AND status_date='$date' AND period='$period' LIMIT 1");
+        if ($exists && mysqli_fetch_assoc($exists)) {
+            $ok = @mysqli_query($con, "UPDATE tblfwfa_status_history SET status_type_id=$statusTypeId, status_updated_at=NOW(), status_updated_by='" . $esc($updatedBy) . "' WHERE fwfa_id=$fwfaId AND status_date='$date' AND period='$period'");
+        } else {
+            $ok = @mysqli_query($con, "INSERT INTO tblfwfa_status_history (fwfa_id, status_date, period, status_type_id, status_updated_at, status_updated_by) VALUES ($fwfaId, '$date', '$period', $statusTypeId, NOW(), '" . $esc($updatedBy) . "')");
+        }
+        if ($ok) $written++;
+    }
+    return $written;
 }
 
 // ---------- XLSX engine ----------
@@ -353,16 +404,14 @@ function xlsxSheetCells($zip, $shared, $sp, &$error) {
     return ['rows' => $rows, 'merges' => $merges];
 }
 
-// Expand merged ranges: propagate the anchor cell's value across the range.
-// Header rows (sheet rows 1-2 => array idx 0-1) are left untouched.
+// Expand every merged range (header and data) using the real merge anchors.
 function xlsxExpandMerges(&$rows, $merges) {
     foreach ($merges as $mg) {
         list($c1, $r1, $c2, $r2) = $mg;
         $i1 = $r1 - 1; $i2 = $r2 - 1;
-        if ($i2 < 2) continue;
         $anchor = isset($rows[$i1][$c1]) ? trim((string)$rows[$i1][$c1]) : '';
         if ($anchor === '') continue;
-        for ($rr = max(2, $i1); $rr <= $i2; $rr++) {
+        for ($rr = $i1; $rr <= $i2; $rr++) {
             if (!isset($rows[$rr])) $rows[$rr] = [];
             for ($cc = $c1; $cc <= $c2; $cc++) {
                 $cur = isset($rows[$rr][$cc]) ? trim((string)$rows[$rr][$cc]) : '';
@@ -372,37 +421,64 @@ function xlsxExpandMerges(&$rows, $merges) {
     }
 }
 
-// Detect the intended sheet by matching its header labels against the A..AC
-// template. Returns [sheet, colToField, unmatchedLabels] or null.
-function xlsxDetectSheet($z, $shared, $sheets, $files, $labelMap, &$error) {
-    $best = null;
-    foreach ($sheets as $s) {
-        if (!in_array($s['sp'], $files, true)) continue;
-        $e = '';
-        $d = xlsxSheetCells($z, $shared, $s['sp'], $e);
-        if ($d === null) continue;
-        $rows = $d['rows'];
-        if (count($rows) < 2) continue;
-        $colToField = [];
-        $unmatched = [];
-        for ($c = 0; $c < 40; $c++) {
-            $l1 = isset($rows[1][$c]) ? normLabel($rows[1][$c]) : '';
-            $l0 = isset($rows[0][$c]) ? normLabel($rows[0][$c]) : '';
-            $lb = $l1 !== '' ? $l1 : $l0;
-            if ($lb === '') continue;
-            if (isset($labelMap[$lb])) {
-                $colToField[$c] = $labelMap[$lb];
-            } else {
-                $unmatched[] = colName($c) . " (" . ($rows[0][$c] !== '' ? $rows[0][$c] : '') . ($rows[1][$c] !== '' ? '/' . $rows[1][$c] : '') . ")";
-            }
-        }
-        $match = count($colToField);
-        if ($best === null || $match > $best['match']) {
-            $best = ['sheet' => $s, 'rows' => $rows, 'merges' => $d['merges'], 'colToField' => $colToField, 'unmatched' => $unmatched, 'match' => $match];
-        }
-        if ($match >= 20) break;
+/**
+ * Build a name-based header map. Status columns are dynamic: any column with a
+ * real/text date in row 2 and AM/PM in row 3 becomes Status/<date>/<period>.
+ */
+function xlsxHeaderMap($rows, $labelMap) {
+    $maxCols = 0;
+    for ($r = 0; $r < 3; $r++) {
+        if (!isset($rows[$r])) continue;
+        foreach ($rows[$r] as $c => $v) $maxCols = max($maxCols, intval($c) + 1);
     }
-    return $best;
+    $colToField = [];
+    $statusCells = [];
+    $unmatched = [];
+    $found = [];
+    $usedFields = [];
+
+    for ($c = 0; $c < $maxCols; $c++) {
+        $r1 = isset($rows[0][$c]) ? (string)$rows[0][$c] : '';
+        $r2 = isset($rows[1][$c]) ? (string)$rows[1][$c] : '';
+        $r3 = isset($rows[2][$c]) ? (string)$rows[2][$c] : '';
+        $g1 = normLabel($r1); $g2 = normLabel($r2); $g3 = normLabel($r3);
+        $iso = parseDate($r2);
+        $period = strtoupper($g3);
+
+        if ($iso !== null && in_array($period, ['AM', 'PM'], true)) {
+            $colToField[$c] = 'status:' . $iso . ':' . $period;
+            $statusCells[] = ['col' => $c, 'date' => $iso, 'period' => $period];
+            $found[] = 'Status/' . $iso . '/' . strtolower($period);
+            continue;
+        }
+
+        $label = $g3 !== '' ? $g3 : ($g2 !== '' ? $g2 : $g1);
+        if ($label === '') continue;
+        if (in_array($label, ['am', 'pm'], true)) continue;
+
+        if (isset($labelMap[$label])) {
+            $field = $labelMap[$label];
+            if (!in_array($field, $usedFields, true)) {
+                $colToField[$c] = $field;
+                $usedFields[] = $field;
+            }
+            $found[] = $label;
+        } else {
+            $shown = trim($r1);
+            if (trim($r2) !== '') $shown .= ($shown !== '' ? '/' : '') . trim($r2);
+            if (trim($r3) !== '') $shown .= ($shown !== '' ? '/' : '') . trim($r3);
+            $unmatched[] = colName($c) . ' (' . $shown . ')';
+            $found[] = $label;
+        }
+    }
+
+    return [
+        'colToField' => $colToField,
+        'statusCells' => $statusCells,
+        'unmatched' => $unmatched,
+        'found' => $found,
+        'fields' => $usedFields,
+    ];
 }
 
 if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
@@ -414,6 +490,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
     $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
     $fileTmpName = $_FILES['file']['tmp_name'];
     $inserted = 0;
+    $skipped = 0;
     $hardError = null;
     $warnings = [];
 
@@ -421,54 +498,96 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
         $z = xlsxOpen($fileTmpName, $hardError);
         if ($z === null) { echo json_encode(['success' => false, 'error' => $hardError]); exit; }
 
-        $chosen = xlsxDetectSheet($z['zip'], $z['shared'], $z['sheets'], $z['files'], $LABEL_MAP, $hardError);
+        $target = null;
+        foreach ($z['sheets'] as $s) {
+            if ($s['name'] === 'FW4A - Updated SDN Monitoring' && in_array($s['sp'], $z['files'], true)) { $target = $s; break; }
+        }
+        if ($target === null) {
+            $z['zip']->close();
+            echo json_encode(['success' => false, 'error' => "Missing required sheet 'FW4A - Updated SDN Monitoring'."]);
+            exit;
+        }
+
+        $e = '';
+        $d = xlsxSheetCells($z['zip'], $z['shared'], $target['sp'], $e);
         $z['zip']->close();
+        if ($d === null) { echo json_encode(['success' => false, 'error' => $e]); exit; }
 
-        if ($chosen === null || $chosen['match'] < 12) {
-            echo json_encode(['success' => false, 'error' => 'Could not find the expected FW4A AP layout. ' . ($chosen ? "Best candidate sheet '{$chosen['sheet']['name']}' matched only {$chosen['match']} of 29 columns." : 'No readable worksheet found.')]);
+        $rows = $d['rows'];
+        xlsxExpandMerges($rows, $d['merges']);
+        $map = xlsxHeaderMap($rows, $LABEL_MAP);
+
+        $hasAM = false; $hasPM = false;
+        foreach ($map['statusCells'] as $sc) {
+            if ($sc['period'] === 'AM') $hasAM = true;
+            if ($sc['period'] === 'PM') $hasPM = true;
+        }
+        $missing = array_values(array_diff($REQUIRED_FIELDS, $map['fields']));
+        if (!empty($map['unmatched']) || !empty($missing) || !$hasAM || !$hasPM) {
+            $expectLabels = array_keys($LABEL_MAP);
+            sort($expectLabels);
+            $expectedText = implode(', ', $expectLabels) . ', Status/<date>/AM, Status/<date>/PM';
+            $foundText = !empty($map['found']) ? implode(', ', $map['found']) : '(none)';
+            $problems = [];
+            if (!empty($map['unmatched'])) $problems[] = 'unrecognized: ' . implode(', ', $map['unmatched']);
+            if (!empty($missing)) $problems[] = 'missing fields: ' . implode(', ', $missing);
+            if (!$hasAM || !$hasPM) $problems[] = 'Status AM/PM columns not found';
+            echo json_encode([
+                'success' => false,
+                'error' => "Header mismatch detected — aborting (no best-effort import). " . implode('; ', $problems)
+                    . ". Expected: " . $expectedText . ". Found: " . $foundText . ".",
+            ]);
             exit;
         }
-        if (!empty($chosen['unmatched'])) {
-            echo json_encode(['success' => false, 'error' => "Header mismatch detected — aborting (no best-effort import). Unrecognized column(s) in sheet '{$chosen['sheet']['name']}': " . implode(', ', $chosen['unmatched'])]);
-            exit;
-        }
 
-        $rows = $chosen['rows'];
-        xlsxExpandMerges($rows, $chosen['merges']);
-        $colToField = $chosen['colToField'];
-        $sourceSheet = $chosen['sheet']['name'];
-
-        // Hardcode status column mapping for "FW4A - Updated SDN Monitoring" sheet
-        // Status block spans columns X-AK (indices 23-36): 7 dates x AM/PM = 14 columns
-        $statusCols = [
-            23 => 'status_2026_10_06_am', 24 => 'status_2026_10_06_pm',
-            25 => 'status_2026_10_07_am', 26 => 'status_2026_10_07_pm',
-            27 => 'status_2026_10_08_am', 28 => 'status_2026_10_08_pm',
-            29 => 'status_2026_10_12_am', 30 => 'status_2026_10_12_pm',
-            31 => 'status_2026_10_13_am', 32 => 'status_2026_10_13_pm',
-            33 => 'status_2026_10_14_am', 34 => 'status_2026_10_14_pm',
-            35 => 'status_2026_10_15_am', 36 => 'status_2026_10_15_pm',
-        ];
-        foreach ($statusCols as $c => $f) {
-            $colToField[$c] = $f;
+        $sourceSheet = $target['name'];
+        $statusCells = $map['statusCells'];
+        $rowAnchorCol = null;
+        foreach ($map['colToField'] as $c => $f) {
+            if ($f === 'site_locations') { $rowAnchorCol = $c; break; }
         }
+        usort($statusCells, function ($a, $b) {
+            $ka = $a['date'] . ($a['period'] === 'AM' ? '_0' : '_1');
+            $kb = $b['date'] . ($b['period'] === 'AM' ? '_0' : '_1');
+            return strcmp($ka, $kb);
+        });
 
         foreach ($rows as $idx => $cells) {
-            if ($idx < 2) continue;
+            if ($idx < 3) continue;
+            if ($rowAnchorCol === null || trim((string)($cells[$rowAnchorCol] ?? '')) === '') continue;
             $rec = [];
-            $hasData = false;
-            foreach ($colToField as $c => $f) {
+            foreach ($map['colToField'] as $c => $f) {
+                if (strpos($f, 'status:') === 0) continue;
                 $v = isset($cells[$c]) ? trim((string)$cells[$c]) : '';
-                if ($v !== '') { $rec[$f] = $v; $hasData = true; }
+                if ($v !== '') $rec[$f] = $v;
             }
+            $hasData = false;
+            foreach ($rec as $v) if ($v !== '') { $hasData = true; break; }
             if (!$hasData) continue;
+
+            $rowStatusCells = [];
+            foreach ($statusCells as $sc) {
+                $v = isset($cells[$sc['col']]) ? trim((string)$cells[$sc['col']]) : '';
+                if ($v !== '') {
+                    $rowStatusCells[] = ['date' => $sc['date'], 'period' => $sc['period'], 'value' => $v];
+                }
+            }
+
             $err = '';
-            if (saveRow($con, $rec, $VALID_STATUS, $VALID_PROCUREMENT_INITIATIVE, $VALID_INSTALLATION_TYPE, $warnings, $err, $sourceSheet)) {
-                $inserted++;
-            } else {
+            $rowLabel = 'sheet row ' . ($idx + 1);
+            $result = saveRow($con, $rec, $VALID_STATUS, $VALID_PROCUREMENT_INITIATIVE, $VALID_INSTALLATION_TYPE, $warnings, $err, $sourceSheet, $rowLabel);
+            if ($result === false) {
                 $hardError = $err;
                 break;
             }
+            list($resultKind, $fwfaId) = $result;
+            if ($resultKind === 'ok') {
+                $inserted++;
+            } else {
+                $skipped++;
+            }
+            $updatedBy = isset($_SESSION['username']) ? $_SESSION['username'] : ($_SESSION['role'] ?? 'Import');
+            fw4a_save_status_history($con, $fwfaId, $rowStatusCells, $updatedBy, $warnings, $rowLabel);
         }
     } elseif ($extension === 'csv') {
         $handle = fopen($fileTmpName, "r");
@@ -478,8 +597,8 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
         while (($data = fgetcsv($handle)) !== false) {
             $rowNo++;
             $rec = [];
-            if (count($data) >= 29) {
-                for ($i = 0; $i < 29; $i++) $rec[$FIELD_BY_COL[$i]] = trim((string)$data[$i]);
+            if (count($data) >= count($FIELD_BY_COL)) {
+                for ($i = 0; $i < count($FIELD_BY_COL); $i++) $rec[$FIELD_BY_COL[$i]] = trim((string)$data[$i]);
             } elseif (count($data) >= 16) {
                 $legacy = array_map('trim', array_slice($data, 0, 16));
                 // Old export order: Locality, Barangay, District, Transport Location, Transport Type,
@@ -505,13 +624,28 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
             $hasData = false;
             foreach ($rec as $v) if ($v !== '') { $hasData = true; break; }
             if (!$hasData) continue;
+            $statusCellsForRow = [];
+            if (isset($rec['status']) && trim((string)$rec['status']) !== '') {
+                $statusCellsForRow[] = [
+                    'date' => date('Y-m-d'),
+                    'period' => (intval(date('G')) < 12 ? 'AM' : 'PM'),
+                    'value' => $rec['status'],
+                ];
+            }
             $err = '';
-            if (saveRow($con, $rec, $VALID_STATUS, $VALID_PROCUREMENT_INITIATIVE, $VALID_INSTALLATION_TYPE, $warnings, $err, $sourceSheet)) {
-                $inserted++;
-            } else {
+            $result = saveRow($con, $rec, $VALID_STATUS, $VALID_PROCUREMENT_INITIATIVE, $VALID_INSTALLATION_TYPE, $warnings, $err, $sourceSheet, 'CSV line ' . $rowNo);
+            if ($result === false) {
                 $hardError = $err;
                 break;
             }
+            list($resultKind, $fwfaId) = $result;
+            if ($resultKind === 'ok') {
+                $inserted++;
+            } else {
+                $skipped++;
+            }
+            $updatedBy = isset($_SESSION['username']) ? $_SESSION['username'] : ($_SESSION['role'] ?? 'Import');
+            fw4a_save_status_history($con, $fwfaId, $statusCellsForRow, $updatedBy, $warnings, 'CSV line ' . $rowNo);
         }
         fclose($handle);
     } else {
@@ -520,7 +654,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
     }
 
     ob_clean();
-    $response = ['success' => true, 'inserted' => $inserted, 'sheet' => $extension === 'xlsx' ? ($chosen['sheet']['name'] ?? null) : null];
+    $response = ['success' => true, 'inserted' => $inserted, 'skipped' => $skipped, 'sheet' => $extension === 'xlsx' ? $sourceSheet : null];
     if ($hardError !== null) { $response['success'] = false; $response['error'] = $hardError; }
     if (count($warnings) > 0) {
         $response['warn_count'] = count($warnings);

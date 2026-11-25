@@ -42,11 +42,13 @@ if ($barangay !== '') {
 
 $whereClause = implode(' AND ', $where);
 
+$currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = t.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
+$statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+
 $query = "SELECT t.id, t.latitude, t.longitude, t.locality, t.barangay, t.district,
                  t.site_locations, t.site_type, t.site_code, t.nationwide_id, t.strategy,
-                 st.name AS status, t.remarks
+                 COALESCE($statusNameExpr, 'No Data') AS status, t.remarks
           FROM tblfwfa t
-          LEFT JOIN fw4a_status_types st ON st.id = t.status_type_id
           WHERE $whereClause
           ORDER BY t.locality ASC";
 

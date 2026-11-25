@@ -15,6 +15,8 @@ if (!isset($_SESSION['role'])) {
 <body class="skin-black">
     <?php
     include "../connection.php";
+    $currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = tblfwfa.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
+    $statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
     include('../header.php');
     ?>
 
@@ -51,7 +53,7 @@ if (!isset($_SESSION['role'])) {
                                                             <option value="">All Localities</option>
                                                             <?php
                                                             // Fetching distinct localities
-                                                            $localitiesQuery = mysqli_query($con, "SELECT DISTINCT locality FROM tblfwfa WHERE locality != '' and status = 'Active'");
+                                                            $localitiesQuery = mysqli_query($con, "SELECT DISTINCT locality FROM tblfwfa WHERE locality != '' and $statusNameExpr = 'Active'");
                                                             while ($locality = mysqli_fetch_assoc($localitiesQuery)) {
                                                                 echo '<option value="' . htmlspecialchars($locality['locality']) . '"' . (isset($_POST['locality']) && $_POST['locality'] == $locality['locality'] ? ' selected' : '') . '>' . htmlspecialchars($locality['locality']) . '</option>';
                                                             }
@@ -67,7 +69,7 @@ if (!isset($_SESSION['role'])) {
                                                             <option value="">All Barangays</option>
                                                             <?php
                                                             // Fetching distinct barangays based on selected locality
-                                                            $barangayQuery = "SELECT DISTINCT barangay FROM tblfwfa WHERE barangay != '' and status = 'Active'";
+                                                            $barangayQuery = "SELECT DISTINCT barangay FROM tblfwfa WHERE barangay != '' and $statusNameExpr = 'Active'";
                                                             if (isset($_POST['locality']) && $_POST['locality'] != '') {
                                                                 $locality = mysqli_real_escape_string($con, $_POST['locality']);
                                                                 $barangayQuery .= " AND locality = '$locality'";
@@ -112,7 +114,7 @@ if (!isset($_SESSION['role'])) {
                                                     $barangayFilter = isset($_POST['barangay']) ? $_POST['barangay'] : '';
                                                     
                                                     // Dynamic query based on selected filters
-                                                    $tableQuery = "SELECT * FROM tblfwfa WHERE locality != '' AND status = 'Active'";
+                                                    $tableQuery = "SELECT tblfwfa.*, COALESCE($statusNameExpr, 'No Data') AS status FROM tblfwfa WHERE locality != '' AND $statusNameExpr = 'Active'";
                                                     
                                                     if ($localityFilter) {
                                                         $tableQuery .= " AND locality = '" . mysqli_real_escape_string($con, $localityFilter) . "'";

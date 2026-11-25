@@ -16,6 +16,8 @@ if (!isset($_SESSION['role'])) {
         <!-- header logo: style can be found in header.less -->
         <?php
         include "../connection.php";
+        $currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = tblfwfa.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
+        $statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
         ?>
         <?php include('../header.php'); ?>
 
@@ -63,7 +65,7 @@ if (!isset($_SESSION['role'])) {
                                                                         <?php
                                                                         if (isset($_POST['locality']) && $_POST['locality'] != '') {
                                                                             $locality = mysqli_real_escape_string($con, $_POST['locality']);
-                                                                            $barangayWithWifiQuery = "SELECT COUNT(DISTINCT barangay) AS barangay_with_wifi FROM tblfwfa WHERE locality = '$locality' AND status = 'Active'";
+                                                                            $barangayWithWifiQuery = "SELECT COUNT(DISTINCT barangay) AS barangay_with_wifi FROM tblfwfa WHERE locality = '$locality' AND $statusNameExpr = 'Active'";
                                                                             $wifiResult = mysqli_query($con, $barangayWithWifiQuery);
                                                                             $wifiCount = mysqli_fetch_assoc($wifiResult)['barangay_with_wifi'];
 
@@ -82,7 +84,7 @@ if (!isset($_SESSION['role'])) {
                                                                             $totalMunicipalitiesResult = mysqli_query($con, $totalMunicipalitiesQuery);
                                                                             $totalMunicipalitiesCount = mysqli_fetch_assoc($totalMunicipalitiesResult)['total_municipalities'];
 
-                                                                            $activeMunicipalitiesQuery = "SELECT COUNT(DISTINCT locality) AS active_municipalities FROM tblfwfa WHERE status = 'Active'";
+                                                                            $activeMunicipalitiesQuery = "SELECT COUNT(DISTINCT locality) AS active_municipalities FROM tblfwfa WHERE $statusNameExpr = 'Active'";
                                                                             $activeMunicipalitiesResult = mysqli_query($con, $activeMunicipalitiesQuery);
                                                                             $activeMunicipalitiesCount = mysqli_fetch_assoc($activeMunicipalitiesResult)['active_municipalities'];
 
@@ -114,7 +116,7 @@ if (!isset($_SESSION['role'])) {
                                                             if (isset($_POST['barangay']) && $_POST['barangay'] != '') {
                                                                 echo 'N/A';
                                                             } else {
-                                                                $totalBarangaysWithWifiQuery = "SELECT COUNT(DISTINCT barangay, locality) AS barangays_with_wifi FROM tblfwfa WHERE status = 'Active'";
+                                                                $totalBarangaysWithWifiQuery = "SELECT COUNT(DISTINCT barangay, locality) AS barangays_with_wifi FROM tblfwfa WHERE $statusNameExpr = 'Active'";
                                                                 $wifiCountResult = mysqli_query($con, $totalBarangaysWithWifiQuery);
                                                                 $wifiCount = mysqli_fetch_assoc($wifiCountResult)['barangays_with_wifi'];
 
@@ -151,7 +153,7 @@ if (!isset($_SESSION['role'])) {
                                                             $localityFilter = !empty($_POST['locality']) ? " AND locality = '" . mysqli_real_escape_string($con, $_POST['locality']) . "'" : '';
                                                             $barangayFilter = !empty($_POST['barangay']) ? " AND barangay = '" . mysqli_real_escape_string($con, $_POST['barangay']) . "'" : '';
 
-                                                            $filterQuery = "SELECT COUNT(*) AS active_access_points FROM tblfwfa WHERE status = 'Active'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
+                                                            $filterQuery = "SELECT COUNT(*) AS active_access_points FROM tblfwfa WHERE $statusNameExpr = 'Active'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
                                                             $q = mysqli_query($con, $filterQuery);
                                                             $result = mysqli_fetch_assoc($q);
                                                             echo $result['active_access_points'];
@@ -173,7 +175,7 @@ if (!isset($_SESSION['role'])) {
                                                 <span class="info-box-text">Deactivated Access Points</span>
                                                 <span class="info-box-number">
                                                     <?php
-                                                    $filterQuery = "SELECT COUNT(*) AS deactivated_access_points FROM tblfwfa WHERE status = 'Deactivated'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
+                                                    $filterQuery = "SELECT COUNT(*) AS deactivated_access_points FROM tblfwfa WHERE $statusNameExpr = 'Deactivated'" . $strategyFilter . $typeFilter . $localityFilter . $barangayFilter;
                                                     $q = mysqli_query($con, $filterQuery);
                                                     $result = mysqli_fetch_assoc($q);
                                                     echo $result['deactivated_access_points'];
@@ -203,7 +205,7 @@ if (!isset($_SESSION['role'])) {
                                     }
                                     if (isset($_POST['status']) && $_POST['status'] != '') {
                                         $status = mysqli_real_escape_string($con, $_POST['status']);
-                                        $strategyQuery .= " AND status = '$status'";
+                                        $strategyQuery .= " AND $statusNameExpr = '$status'";
                                     }
                                     if (isset($_POST['type']) && $_POST['type'] != '') {
                                         $type = mysqli_real_escape_string($con, $_POST['type']);
@@ -238,7 +240,7 @@ if (!isset($_SESSION['role'])) {
                                     }
                                     if (isset($_POST['status']) && $_POST['status'] != '') {
                                         $status = mysqli_real_escape_string($con, $_POST['status']);
-                                        $typeQuery .= " AND status = '$status'";
+                                        $typeQuery .= " AND $statusNameExpr = '$status'";
                                     }
                                     if (isset($_POST['strategy']) && $_POST['strategy'] != '') {
                                         $strategy = mysqli_real_escape_string($con, $_POST['strategy']);
@@ -272,7 +274,7 @@ if (!isset($_SESSION['role'])) {
                                     }
                                     if (isset($_POST['status']) && $_POST['status'] != '') {
                                         $status = mysqli_real_escape_string($con, $_POST['status']);
-                                        $localityQuery .= " AND status = '$status'";
+                                        $localityQuery .= " AND $statusNameExpr = '$status'";
                                     }
                                     if (isset($_POST['type']) && $_POST['type'] != '') {
                                         $type = mysqli_real_escape_string($con, $_POST['type']);
@@ -308,7 +310,7 @@ if (!isset($_SESSION['role'])) {
                                     }
                                     if (isset($_POST['status']) && $_POST['status'] != '') {
                                         $status = mysqli_real_escape_string($con, $_POST['status']);
-                                        $barangayQuery .= " AND status = '$status'";
+                                        $barangayQuery .= " AND $statusNameExpr = '$status'";
                                     }
                                     if (isset($_POST['type']) && $_POST['type'] != '') {
                                         $type = mysqli_real_escape_string($con, $_POST['type']);
@@ -384,7 +386,7 @@ if (!isset($_SESSION['role'])) {
                         $strategyFilter = isset($_POST['strategy']) ? $_POST['strategy'] : '';
 
                         // Dynamic query based on selected filters
-                        $tableQuery = "SELECT * FROM tblfwfa WHERE locality != ''";
+                        $tableQuery = "SELECT tblfwfa.*, COALESCE($statusNameExpr, 'No Data') AS status FROM tblfwfa WHERE locality != ''";
 
                         if ($localityFilter) {
                             $tableQuery .= " AND locality = '" . mysqli_real_escape_string($con, $localityFilter) . "'";

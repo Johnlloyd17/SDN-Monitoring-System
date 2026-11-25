@@ -6,7 +6,8 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 include "../connection.php";
 
@@ -17,25 +18,24 @@ $filterType = isset($_GET['type']) ? mysqli_real_escape_string($con, $_GET['type
 $filterStrategy = isset($_GET['strategy']) ? mysqli_real_escape_string($con, $_GET['strategy']) : '';
 $format = isset($_GET['format']) ? strtolower($_GET['format']) : 'csv'; // csv or xlsx
 
+// Current status comes from the latest AM/PM row in tblfwfa_status_history.
+$currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = tblfwfa.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
+$statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+
 // Initialize the base SQL query - matching spreadsheet column order
 $query = "SELECT
             item_no, locality, barangay, district, transport_location, transport_type,
-            site_code, new_renamed, site_locations, transfer_new_locations, remarks,
+            site_code, new_renamed, site_locations, transfer_new_locations, serial_number, remarks,
             nationwide_id, site_type,
             date_of_activation, current_date_of_acceptance, latitude, longitude,
-            procurement_initiative, installation_type, uat, conforme, strategy, link_type,
-            status_2026_10_06_am, status_2026_10_06_pm,
-            status_2026_10_07_am, status_2026_10_07_pm,
-            status_2026_10_08_am, status_2026_10_08_pm,
-            status_2026_10_12_am, status_2026_10_12_pm,
-            status_2026_10_13_am, status_2026_10_13_pm,
-            status_2026_10_14_am, status_2026_10_14_pm,
-            status_2026_10_15_am, status_2026_10_15_pm,
+            procurement_initiative, installation_type, uat, conforme, strategy, link_type, downtime_logs,
+            COALESCE($statusNameExpr, 'No Data') AS status_name,
             contact_details, connection_type, down_time, connectivity_status,
             area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
             replacement_form_file, conforme_file, uat_file, additional_uat,
             site_coordinator_name, contact_details, source_sheet
-          FROM tblfwfa WHERE 1=1";
+          FROM tblfwfa
+          WHERE 1=1";
 
 // Apply filters if provided
 if (!empty($filterLocality)) {
@@ -76,6 +76,7 @@ $headers = [
     'New Renamed' => 'new_renamed',
     'Site Locations' => 'site_locations',
     'Transfer/New Locations' => 'transfer_new_locations',
+    'Serial Number' => 'serial_number',
     'Remarks' => 'remarks',
     'Nationwide ID' => 'nationwide_id',
     'Site Type' => 'site_type',
@@ -89,21 +90,8 @@ $headers = [
     'Conforme' => 'conforme',
     'Strategy' => 'strategy',
     'Link Type' => 'link_type',
-    // Status columns (7 dates x AM/PM)
-    '2026-10-06 AM' => 'status_2026_10_06_am',
-    '2026-10-06 PM' => 'status_2026_10_06_pm',
-    '2026-10-07 AM' => 'status_2026_10_07_am',
-    '2026-10-07 PM' => 'status_2026_10_07_pm',
-    '2026-10-08 AM' => 'status_2026_10_08_am',
-    '2026-10-08 PM' => 'status_2026_10_08_pm',
-    '2026-10-12 AM' => 'status_2026_10_12_am',
-    '2026-10-12 PM' => 'status_2026_10_12_pm',
-    '2026-10-13 AM' => 'status_2026_10_13_am',
-    '2026-10-13 PM' => 'status_2026_10_13_pm',
-    '2026-10-14 AM' => 'status_2026_10_14_am',
-    '2026-10-14 PM' => 'status_2026_10_14_pm',
-    '2026-10-15 AM' => 'status_2026_10_15_am',
-    '2026-10-15 PM' => 'status_2026_10_15_pm',
+    'Downtime Logs' => 'downtime_logs',
+    'Status' => 'status_name',
     'Contact Details' => 'contact_details',
     'Connection Type' => 'connection_type',
     'Down Time' => 'down_time',
@@ -125,35 +113,22 @@ $headerLabels = array_keys($headers);
 $headerFields = array_values($headers);
 
 if ($format === 'xlsx') {
-    // Check if PhpSpreadsheet is available
+    // PhpSpreadsheet is required; never write a note into a downloaded file.
     $autoloadPath = __DIR__ . '/../../vendor/autoload.php';
+    $xlsxError = 'XLSX export unavailable: PhpSpreadsheet is not installed. Run "php C:\xampp\php\composer require phpoffice/phpspreadsheet:^5.12.0" in the project root.';
     if (!file_exists($autoloadPath)) {
-        // Fallback to CSV with notice
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename=DICT-SDN_FWFA_Database_' . date('Ymd_His') . '.csv');
-        $output = fopen('php://output', 'w');
-        fwrite($output, "\xEF\xBB\xBF");
-        fputcsv($output, ['NOTE: XLSX export requires PhpSpreadsheet library. Run "composer require phpoffice/phpspreadsheet" to enable. Falling back to CSV.']);
-        fputcsv($output, []);
-        fputcsv($output, $headerLabels);
-        foreach ($rows as $row) {
-            $csvRow = [];
-            foreach ($headerFields as $field) {
-                $value = $row[$field] ?? '';
-                if (in_array($field, ['uat', 'conforme'])) {
-                    if ($value === '1' || $value === 1 || $value === true) $value = 'Yes';
-                    elseif ($value === '0' || $value === 0 || $value === false) $value = 'No';
-                    else $value = '';
-                }
-                $csvRow[] = $value;
-            }
-            fputcsv($output, $csvRow);
-        }
-        fclose($output);
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $xlsxError;
         exit;
     }
-    
     require_once $autoloadPath;
+    if (!class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $xlsxError;
+        exit;
+    }
     
     $spreadsheet = new Spreadsheet();
     $sheet = $spreadsheet->getActiveSheet();
@@ -173,31 +148,33 @@ if ($format === 'xlsx') {
         ['label' => '', 'start' => 7, 'end' => 7],            // H New Renamed
         ['label' => '', 'start' => 8, 'end' => 8],            // I Site Locations
         ['label' => '', 'start' => 9, 'end' => 9],            // J Transfer/New Locations
-        ['label' => '', 'start' => 10, 'end' => 10],          // K Remarks
-        ['label' => '', 'start' => 11, 'end' => 11],          // L Nationwide ID
-        ['label' => '', 'start' => 12, 'end' => 12],          // M Site Type
-        ['label' => 'DATE OF ACTIVATION', 'start' => 13, 'end' => 14], // N-O
-        ['label' => 'COORDINATES', 'start' => 15, 'end' => 16],         // P-Q
-        ['label' => 'PROCUREMENT INITIATIVE', 'start' => 17, 'end' => 18], // R-S
-        ['label' => 'DOCUMENTS', 'start' => 19, 'end' => 20],            // T-U
-        ['label' => '', 'start' => 21, 'end' => 21],            // V Strategy
-        ['label' => '', 'start' => 22, 'end' => 22],            // W Link Type
-        ['label' => 'STATUS', 'start' => 23, 'end' => 36],    // X-AK (14 status cols)
-        ['label' => '', 'start' => 37, 'end' => 37],            // AL Contact Details
+        ['label' => '', 'start' => 10, 'end' => 10],          // K Serial Number
+        ['label' => '', 'start' => 11, 'end' => 11],          // L Remarks
+        ['label' => '', 'start' => 12, 'end' => 12],          // M Nationwide ID
+        ['label' => '', 'start' => 13, 'end' => 13],          // N Site Type
+        ['label' => 'DATE OF ACTIVATION', 'start' => 14, 'end' => 15], // O-P
+        ['label' => 'COORDINATES', 'start' => 16, 'end' => 17],         // Q-R
+        ['label' => 'PROCUREMENT INITIATIVE', 'start' => 18, 'end' => 19], // S-T
+        ['label' => 'DOCUMENTS', 'start' => 20, 'end' => 21],            // U-V
+        ['label' => '', 'start' => 22, 'end' => 22],            // W Strategy
+        ['label' => '', 'start' => 23, 'end' => 23],            // X Link Type
+        ['label' => '', 'start' => 24, 'end' => 24],            // Y Downtime Logs
+        ['label' => '', 'start' => 25, 'end' => 25],            // Z Status
+        ['label' => '', 'start' => 26, 'end' => 26],            // AA Contact Details
         // Extra columns
-        ['label' => '', 'start' => 38, 'end' => 38],            // Connection Type
-        ['label' => '', 'start' => 39, 'end' => 39],            // Down Time
-        ['label' => '', 'start' => 40, 'end' => 40],            // Connectivity Status
-        ['label' => '', 'start' => 41, 'end' => 41],            // Area Classification
-        ['label' => '', 'start' => 42, 'end' => 42],            // With DICT Free WiFi
-        ['label' => '', 'start' => 43, 'end' => 43],            // Last Monitored
-        ['label' => '', 'start' => 44, 'end' => 44],            // Monitoring Notes
-        ['label' => '', 'start' => 45, 'end' => 45],            // Replacement Form File
-        ['label' => '', 'start' => 46, 'end' => 46],            // Conforme File
-        ['label' => '', 'start' => 47, 'end' => 47],            // UAT File
-        ['label' => '', 'start' => 48, 'end' => 48],            // Additional UAT
-        ['label' => 'SITE COORDINATORS', 'start' => 49, 'end' => 50], // Site Coordinators
-        ['label' => '', 'start' => 51, 'end' => 51],            // Source Sheet
+        ['label' => '', 'start' => 27, 'end' => 27],            // Connection Type
+        ['label' => '', 'start' => 28, 'end' => 28],            // Down Time
+        ['label' => '', 'start' => 29, 'end' => 29],            // Connectivity Status
+        ['label' => '', 'start' => 30, 'end' => 30],            // Area Classification
+        ['label' => '', 'start' => 31, 'end' => 31],            // With DICT Free WiFi
+        ['label' => '', 'start' => 32, 'end' => 32],            // Last Monitored
+        ['label' => '', 'start' => 33, 'end' => 33],            // Monitoring Notes
+        ['label' => '', 'start' => 34, 'end' => 34],            // Replacement Form File
+        ['label' => '', 'start' => 35, 'end' => 35],            // Conforme File
+        ['label' => '', 'start' => 36, 'end' => 36],            // UAT File
+        ['label' => '', 'start' => 37, 'end' => 37],            // Additional UAT
+        ['label' => 'SITE COORDINATORS', 'start' => 38, 'end' => 39], // Site Coordinators
+        ['label' => '', 'start' => 40, 'end' => 40],            // Source Sheet
     ];
     
     // Write group headers (row 1)
@@ -213,17 +190,15 @@ if ($format === 'xlsx') {
                 $sheet->mergeCells($colLetterStart . '1:' . $colLetterEnd . '1');
             }
             $sheet->getStyle($colLetterStart . '1:' . $colLetterEnd . '1')->applyFromArray([
-                'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '3C8DBC']],
+                'font' => ['bold' => true],
                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
-                'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '32739E']]],
+                'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
             ]);
         } else {
             $sheet->getStyle($colLetterStart . '1')->applyFromArray([
-                'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '3C8DBC']],
+                'font' => ['bold' => true],
                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
-                'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '32739E']]],
+                'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
             ]);
         }
     }
@@ -234,33 +209,63 @@ if ($format === 'xlsx') {
         $sheet->setCellValue($colLetter . '2', $label);
         $sheet->getStyle($colLetter . '2')->applyFromArray([
             'font' => ['bold' => true],
-            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F7F9FC']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
-            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'DDDDDD']]],
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
         ]);
     }
     
     // Data rows (starting row 3)
+    $dateFields = ['date_of_activation', 'current_date_of_acceptance', 'down_time', 'last_monitored_at'];
+    $dateTimeFields = ['down_time', 'last_monitored_at'];
+    $numberFields = ['item_no', 'latitude', 'longitude'];
+    $boolFields = ['uat', 'conforme'];
     $rowNum = 3;
     foreach ($rows as $row) {
         foreach ($headerFields as $idx => $field) {
             $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
+            $cell = $colLetter . $rowNum;
             $value = $row[$field] ?? '';
-            
-            // Format boolean fields as Yes/No
-            if (in_array($field, ['uat', 'conforme'])) {
+
+            if (in_array($field, $boolFields, true)) {
                 if ($value === '1' || $value === 1 || $value === true) $value = 'Yes';
                 elseif ($value === '0' || $value === 0 || $value === false) $value = 'No';
                 else $value = '';
+                $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+            } elseif (in_array($field, $dateFields, true)) {
+                if ($value === '' || $value === null) {
+                    $sheet->setCellValueExplicit($cell, '', DataType::TYPE_STRING);
+                } else {
+                    $dt = @date_create((string)$value);
+                    if ($dt === false) {
+                        $sheet->setCellValueExplicit($cell, (string)$value, DataType::TYPE_STRING);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, Date::PHPToExcel($dt), DataType::TYPE_NUMERIC);
+                        $format = in_array($field, $dateTimeFields, true) ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd';
+                        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode($format);
+                    }
+                }
+            } elseif (in_array($field, $numberFields, true)) {
+                if ($value === '' || $value === null || !is_numeric($value)) {
+                    $sheet->setCellValueExplicit($cell, (string)$value, DataType::TYPE_STRING);
+                } else {
+                    $sheet->setCellValueExplicit($cell, (float)$value, DataType::TYPE_NUMERIC);
+                    $sheet->getStyle($cell)->getNumberFormat()->setFormatCode($field === 'item_no' ? '0' : '0.0000000');
+                }
+            } else {
+                $sheet->setCellValueExplicit($cell, (string)$value, DataType::TYPE_STRING);
+                if (strpbrk((string)$value, "\r\n") !== false) {
+                    $sheet->getStyle($cell)->getAlignment()->setWrapText(true);
+                }
             }
-            $sheet->setCellValue($colLetter . $rowNum, $value);
         }
         $rowNum++;
     }
-    
-    // Auto-size columns
-    foreach (range('A', \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colCount)) as $col) {
-        $sheet->getColumnDimension($col)->setAutoSize(true);
+
+    // Fixed sensible widths (no auto-size across all columns)
+    $widths = [10, 16, 16, 12, 20, 18, 16, 16, 24, 24, 24, 18, 16, 16, 16, 14, 14, 20, 20, 8, 8, 16, 16, 16, 24, 16, 16, 18, 18, 16, 16, 24, 24, 24, 24, 24, 24, 24, 16];
+    foreach ($widths as $idx => $width) {
+        $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
+        $sheet->getColumnDimension($colLetter)->setWidth($width);
     }
     
     // Freeze first two rows
