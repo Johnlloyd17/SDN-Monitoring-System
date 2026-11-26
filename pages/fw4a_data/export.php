@@ -18,17 +18,13 @@ $filterType = isset($_GET['type']) ? mysqli_real_escape_string($con, $_GET['type
 $filterStrategy = isset($_GET['strategy']) ? mysqli_real_escape_string($con, $_GET['strategy']) : '';
 $format = isset($_GET['format']) ? strtolower($_GET['format']) : 'xlsx';
 
-// Current status comes from the latest AM/PM row in tblfwfa_status_history.
-$statusNameExpr = fw4a_current_status_name_expr('tblfwfa');
-
 // Initialize the base SQL query - matching spreadsheet column order
 $query = "SELECT
-            item_no, locality, barangay, district, transport_location, transport_type,
+            id, item_no, locality, barangay, district, transport_location, transport_type,
             site_code, site_locations, transfer_new_locations, serial_number, remarks,
             nationwide_id, site_type,
             date_of_activation, current_date_of_acceptance, latitude, longitude,
             procurement_initiative, installation_type, uat, conforme, strategy, link_type, downtime_logs,
-            COALESCE($statusNameExpr, 'No Data') AS status_name,
             contact_details, connection_type, down_time, connectivity_status,
             area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
             replacement_form_file, conforme_file, uat_file, additional_uat,
@@ -89,7 +85,6 @@ $headers = [
     'Strategy' => 'strategy',
     'Link Type' => 'link_type',
     'Downtime Logs' => 'downtime_logs',
-    'Status' => 'status_name',
     'Contact Details' => 'contact_details',
     'Connection Type' => 'connection_type',
     'Down Time' => 'down_time',
@@ -106,6 +101,38 @@ $headers = [
     'Contact Details (Coord)' => 'contact_details',
     'Source Sheet' => 'source_sheet',
 ];
+$baseHeaderLabels = array_keys($headers);
+
+$statusDates = fw4a_status_dates($con);
+$statusLabels = [];
+$statusHeaderCells = [];
+foreach ($statusDates as $statusDate) {
+    foreach (['AM', 'PM'] as $period) {
+        $label = $statusDate . ' ' . $period;
+        $statusLabels[] = $label;
+        $statusHeaderCells[$label] = ['date' => $statusDate, 'period' => $period];
+    }
+}
+$ids = array_map(function ($r) { return intval($r['id']); }, $rows);
+$historyMap = fw4a_history_map($con, $ids);
+foreach ($rows as &$row) {
+    $fid = intval($row['id']);
+    foreach ($statusDates as $statusDate) {
+        $row[$statusDate . ' AM'] = isset($historyMap[$fid][$statusDate]['AM']['name']) ? $historyMap[$fid][$statusDate]['AM']['name'] : '';
+        $row[$statusDate . ' PM'] = isset($historyMap[$fid][$statusDate]['PM']['name']) ? $historyMap[$fid][$statusDate]['PM']['name'] : '';
+    }
+}
+unset($row);
+$orderedHeaders = [];
+foreach ($headers as $label => $field) {
+    $orderedHeaders[$label] = $field;
+    if ($label === 'Downtime Logs') {
+        foreach ($statusLabels as $statusLabel) {
+            $orderedHeaders[$statusLabel] = $statusLabel;
+        }
+    }
+}
+$headers = $orderedHeaders;
 
 $headerLabels = array_keys($headers);
 $headerFields = array_values($headers);
@@ -135,44 +162,43 @@ if ($format === 'xlsx') {
     $colCount = count($headerLabels);
     
     // Row 1: Group headers (merged) - matching spreadsheet structure
-    $groupHeaders = [
-        ['label' => '', 'start' => 0, 'end' => 0],            // A Item No.
-        ['label' => '', 'start' => 1, 'end' => 1],            // B Locality
-        ['label' => '', 'start' => 2, 'end' => 2],            // C Barangay
-        ['label' => '', 'start' => 3, 'end' => 3],            // D District
-        ['label' => '', 'start' => 4, 'end' => 4],            // E Transport Location
-        ['label' => '', 'start' => 5, 'end' => 5],            // F Transport Type
-        ['label' => '', 'start' => 6, 'end' => 6],            // G Site Code
-        ['label' => '', 'start' => 7, 'end' => 7],            // H Site Locations
-        ['label' => '', 'start' => 8, 'end' => 8],            // I Transfer/New Locations
-        ['label' => '', 'start' => 9, 'end' => 9],            // J Serial Number
-        ['label' => '', 'start' => 10, 'end' => 10],          // K Remarks
-        ['label' => '', 'start' => 11, 'end' => 11],          // L Nationwide ID
-        ['label' => '', 'start' => 12, 'end' => 12],          // M Site Type
-        ['label' => 'DATE OF ACTIVATION', 'start' => 13, 'end' => 14], // N-O
-        ['label' => 'COORDINATES', 'start' => 15, 'end' => 16],         // P-Q
-        ['label' => 'PROCUREMENT INITIATIVE', 'start' => 17, 'end' => 18], // R-S
-        ['label' => 'DOCUMENTS', 'start' => 19, 'end' => 20],            // T-U
-        ['label' => '', 'start' => 21, 'end' => 21],            // V Strategy
-        ['label' => '', 'start' => 22, 'end' => 22],            // W Link Type
-        ['label' => '', 'start' => 23, 'end' => 23],            // X Downtime Logs
-        ['label' => '', 'start' => 24, 'end' => 24],            // Y Status
-        ['label' => '', 'start' => 25, 'end' => 25],            // Z Contact Details
-        // Extra columns
-        ['label' => '', 'start' => 26, 'end' => 26],            // Connection Type
-        ['label' => '', 'start' => 27, 'end' => 27],            // Down Time
-        ['label' => '', 'start' => 28, 'end' => 28],            // Connectivity Status
-        ['label' => '', 'start' => 29, 'end' => 29],            // Area Classification
-        ['label' => '', 'start' => 30, 'end' => 30],            // With DICT Free WiFi
-        ['label' => '', 'start' => 31, 'end' => 31],            // Last Monitored
-        ['label' => '', 'start' => 32, 'end' => 32],            // Monitoring Notes
-        ['label' => '', 'start' => 33, 'end' => 33],            // Replacement Form File
-        ['label' => '', 'start' => 34, 'end' => 34],            // Conforme File
-        ['label' => '', 'start' => 35, 'end' => 35],            // UAT File
-        ['label' => '', 'start' => 36, 'end' => 36],            // Additional UAT
-        ['label' => 'SITE COORDINATORS', 'start' => 37, 'end' => 38], // Site Coordinators
-        ['label' => '', 'start' => 39, 'end' => 39],            // Source Sheet
+    $groupHeaders = [];
+    foreach ($headerLabels as $idx => $label) {
+        $groupHeaders[$idx] = ['label' => '', 'start' => $idx, 'end' => $idx];
+    }
+    $mergeGroups = [
+        'DATE OF ACTIVATION' => ['Date of Activation', 'Current Date of Acceptance'],
+        'COORDINATES' => ['Latitude', 'Longitude'],
+        'PROCUREMENT INITIATIVE' => ['Procurement Initiative', 'Installation Type'],
+        'DOCUMENTS' => ['UAT', 'Conforme'],
+        'SITE COORDINATORS' => ['Name (Site Coordinators)', 'Contact Details (Coord)'],
     ];
+    foreach ($mergeGroups as $groupLabel => $labels) {
+        $idxs = [];
+        foreach ($labels as $label) {
+            $idx = array_search($label, $headerLabels, true);
+            if ($idx !== false) $idxs[] = $idx;
+        }
+        if (count($idxs) === 2) {
+            sort($idxs);
+            $groupHeaders[$idxs[0]] = ['label' => $groupLabel, 'start' => $idxs[0], 'end' => $idxs[1]];
+            $groupHeaders[$idxs[1]] = null;
+        }
+    }
+    $statusEnds = [];
+    foreach ($statusLabels as $label) {
+        $idx = array_search($label, $headerLabels, true);
+        if ($idx !== false) $statusEnds[] = $idx;
+    }
+    if (!empty($statusEnds)) {
+        $statusStart = min($statusEnds);
+        $statusEnd = max($statusEnds);
+        $groupHeaders[$statusStart] = ['label' => 'Status', 'start' => $statusStart, 'end' => $statusEnd];
+        for ($i = $statusStart + 1; $i <= $statusEnd; $i++) {
+            $groupHeaders[$i] = null;
+        }
+    }
+    $groupHeaders = array_values(array_filter($groupHeaders, function ($gh) { return $gh !== null; }));
     
     // Write group headers (row 1)
     foreach ($groupHeaders as $gh) {
@@ -200,23 +226,55 @@ if ($format === 'xlsx') {
         }
     }
     
-    // Row 2: Sub-headers
+    // Row 2: Column labels; each status date spans its AM/PM pair
+    $statusDateStartCols = [];
+    $statusMergeRanges = [];
     foreach ($headerLabels as $idx => $label) {
         $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
-        $sheet->setCellValue($colLetter . '2', $label);
+        if (isset($statusHeaderCells[$label])) {
+            $info = $statusHeaderCells[$label];
+            if ($info['period'] === 'AM') {
+                $value = $info['date'];
+                $statusDateStartCols[$info['date']] = $colLetter;
+            } else {
+                $value = '';
+                if (isset($statusDateStartCols[$info['date']])) {
+                    $statusMergeRanges[] = $statusDateStartCols[$info['date']] . '2:' . $colLetter . '2';
+                }
+            }
+        } else {
+            $value = $label;
+        }
+        $sheet->setCellValue($colLetter . '2', $value);
         $sheet->getStyle($colLetter . '2')->applyFromArray([
             'font' => ['bold' => true],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
             'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
         ]);
     }
+    foreach ($statusMergeRanges as $range) {
+        $sheet->mergeCells($range);
+    }
+
+    // Row 3: AM/PM sub-headers under each status date
+    foreach ($headerLabels as $idx => $label) {
+        $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
+        if (isset($statusHeaderCells[$label])) {
+            $sheet->setCellValue($colLetter . '3', $statusHeaderCells[$label]['period']);
+        }
+        $sheet->getStyle($colLetter . '3')->applyFromArray([
+            'font' => ['bold' => true],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
+        ]);
+    }
     
-    // Data rows (starting row 3)
+    // Data rows (starting row 4)
     $dateFields = ['date_of_activation', 'current_date_of_acceptance', 'down_time', 'last_monitored_at'];
     $dateTimeFields = ['down_time', 'last_monitored_at'];
     $numberFields = ['item_no', 'latitude', 'longitude'];
     $boolFields = ['uat', 'conforme'];
-    $rowNum = 3;
+    $rowNum = 4;
     foreach ($rows as $row) {
         foreach ($headerFields as $idx => $field) {
             $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
@@ -259,14 +317,18 @@ if ($format === 'xlsx') {
     }
 
     // Fixed sensible widths (no auto-size across all columns)
-    $widths = [10, 16, 16, 12, 20, 18, 16, 16, 24, 24, 24, 18, 16, 16, 16, 14, 14, 20, 20, 8, 8, 16, 16, 16, 24, 16, 16, 18, 18, 16, 16, 24, 24, 24, 24, 24, 24, 24, 16];
+    $widthByLabel = array_combine($baseHeaderLabels, [10, 16, 16, 12, 20, 18, 16, 16, 24, 24, 24, 18, 16, 16, 16, 14, 14, 20, 20, 8, 8, 16, 16, 16, 16, 16, 18, 18, 16, 16, 24, 24, 24, 24, 24, 24, 24, 24, 16]);
+    $widths = [];
+    foreach ($headerLabels as $label) {
+        $widths[] = $widthByLabel[$label] ?? 16;
+    }
     foreach ($widths as $idx => $width) {
         $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
         $sheet->getColumnDimension($colLetter)->setWidth($width);
     }
     
-    // Freeze first two rows
-    $sheet->freezePane('A3');
+    // Freeze first three rows
+    $sheet->freezePane('A4');
     
     // Output
     $filename = 'DICT-SDN_FWFA_Database_' . date('Ymd_His') . '.xlsx';

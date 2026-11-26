@@ -1031,6 +1031,7 @@ include "../footer.php"; ?>
                         var title = res.updated_at ? 'Last changed: ' + escHtml(res.updated_at) : '';
                         td.attr('data-status-name', savedName).attr('title', 'Click to edit status');
                         td.html('<span class="status-badge" style="background:' + savedColor + '; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; display:inline-block;" title="' + title + '">' + escHtml(savedName) + '</span>');
+                        loadMapData();
                     },
                     error: function() {
                         alert('Failed to save status.');
@@ -1049,7 +1050,7 @@ include "../footer.php"; ?>
             }
 
             function cell(v) {
-                return '<td>' + disp(v) + '</td>';
+                return '<td><span class="fw4a-cell-text">' + disp(v) + '</span></td>';
             }
 
             function boolCell(v) {
@@ -2779,6 +2780,14 @@ include "../footer.php"; ?>
         #table th,
         #table td {
             white-space: nowrap;
+            vertical-align: middle;
+        }
+        #table td .fw4a-cell-text,
+        #table td .transportLink .transport-text {
+            display: inline-block;
+            max-width: 180px;
+            white-space: normal;
+            word-break: break-word;
             vertical-align: middle;
         }
         #table thead tr:first-child th.fw4a-sticky,
