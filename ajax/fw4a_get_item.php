@@ -5,15 +5,14 @@ require_once __DIR__ . '/../pages/auth_check.php'; require_auth_api();
 
 header('Content-Type: application/json');
 
-include '../pages/connection.php';
+require_once __DIR__ . '/../pages/fw4a_data/fw4a_queries.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 if ($action === 'item' && isset($_GET['id'])) {
     $id = intval($_GET['id']);
-    $currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = t.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-    $statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
-    $statusColorExpr = "(SELECT st.color FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+    $statusNameExpr = fw4a_current_status_name_expr('t');
+    $statusColorExpr = fw4a_current_status_color_expr('t');
     $stmt = mysqli_prepare($con, "SELECT t.*, COALESCE($statusNameExpr, 'No Data') AS status_name, COALESCE($statusColorExpr, '#999999') AS status_color FROM tblfwfa t WHERE t.id = ?");
     mysqli_stmt_bind_param($stmt, 'i', $id);
     mysqli_stmt_execute($stmt);

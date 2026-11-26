@@ -16,7 +16,7 @@ $VALID_INSTALLATION_TYPE = ['Region Initiated', 'Manage Service'];
 $FIELD_BY_COL = [
     0  => 'item_no', 1 => 'locality', 2 => 'barangay', 3 => 'district',
     4  => 'transport_location', 5 => 'transport_type', 6 => 'site_code',
-    7  => 'new_renamed', 8 => 'site_locations', 9 => 'transfer_new_locations',
+    7  => '__ignored_new_renamed__', 8 => 'site_locations', 9 => 'transfer_new_locations',
     10 => 'serial_number', 11 => 'remarks', 12 => 'nationwide_id', 13 => 'site_type',
     14 => 'date_of_activation', 15 => 'current_date_of_acceptance', 16 => 'latitude', 17 => 'longitude',
     18 => 'procurement_initiative', 19 => 'installation_type', 20 => 'uat', 21 => 'conforme',
@@ -33,7 +33,7 @@ $LABEL_MAP = [
     'item no' => 'item_no', 'itemno' => 'item_no', 'item no.' => 'item_no',
     'locality' => 'locality', 'barangay' => 'barangay', 'district' => 'district',
     'transport location' => 'transport_location', 'transporttype' => 'transport_type', 'transport type' => 'transport_type',
-    'site code' => 'site_code', 'new renamed' => 'new_renamed',
+    'site code' => 'site_code', 'new renamed' => '__ignored_new_renamed__',
     'site locations' => 'site_locations', 'sitelocations' => 'site_locations',
     'transfer new locations' => 'transfer_new_locations', 'transfer new location' => 'transfer_new_locations',
     'serial number' => 'serial_number',
@@ -59,7 +59,7 @@ $LABEL_MAP = [
 // Columns that must be present by header name. Status dates are checked separately.
 $REQUIRED_FIELDS = [
     'item_no', 'locality', 'barangay', 'district', 'transport_location', 'transport_type',
-    'site_code', 'new_renamed', 'site_locations', 'transfer_new_locations',
+    'site_code', 'site_locations', 'transfer_new_locations',
     'serial_number', 'remarks', 'nationwide_id', 'site_type', 'date_of_activation',
     'latitude', 'longitude', 'procurement_initiative', 'installation_type',
     'uat', 'conforme', 'strategy', 'link_type', 'downtime_logs', 'contact_details',
@@ -259,7 +259,6 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $str = function ($s) use ($esc) { return $s !== '' ? "'" . $esc($s) . "'" : 'NULL'; };
     $num = function ($n) { return $n !== null ? (string)$n : 'NULL'; };
 
-    $newRenamed = $g('new_renamed');
     $connectionType = $g('connection_type');
     $downTime = $g('down_time');
     $connectivityStatus = $g('connectivity_status');
@@ -276,7 +275,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
 
     $query = "INSERT INTO tblfwfa (
         item_no, locality, barangay, district, transport_location, transport_type,
-        site_code, new_renamed, site_locations, transfer_new_locations, serial_number, remarks,
+        site_code, site_locations, transfer_new_locations, serial_number, remarks,
         nationwide_id, site_type,
         date_of_activation, current_date_of_acceptance, latitude, longitude,
         procurement_initiative, installation_type, uat, conforme, strategy, link_type,
@@ -288,7 +287,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     ) VALUES (
         " . ($item_no !== '' ? intval($item_no) : 'NULL') . ", " . $str($locality) . ", " . $str($barangay) . ", " . $str($district) . ", "
         . $str($transportLocation) . ", " . $str($transportType) . ", "
-        . $str($siteCode) . ", " . $str($newRenamed) . ", " . $str($siteLocations) . ", " . $str($transferNew) . ", " . $str($serialNumber) . ", "
+        . $str($siteCode) . ", " . $str($siteLocations) . ", " . $str($transferNew) . ", " . $str($serialNumber) . ", "
         . $str($remarks) . ", " . $str($nationwideId) . ", " . $str($siteType) . ", "
         . ($actVal !== null ? "'$actVal'" : 'NULL') . ", " . ($accVal !== null ? "'$accVal'" : 'NULL') . ", " . $num($lat) . ", " . $num($lng) . ", "
         . $str($procurement) . ", " . $str($installation) . ", " . ($uat !== null ? (string)$uat : 'NULL') . ", " . ($conforme !== null ? (string)$conforme : 'NULL') . ", "
@@ -330,6 +329,23 @@ function fw4a_save_status_history($con, $fwfaId, $statusCells, $updatedBy, &$war
         if ($ok) $written++;
     }
     return $written;
+}
+
+/**
+ * Remember every date found in the spreadsheet header, even if all its
+ * AM/PM cells are blank. Uses SELECT before INSERT (no INSERT IGNORE).
+ */
+function fw4a_record_status_dates($con, $statusCells) {
+    $esc = function ($s) use ($con) { return mysqli_real_escape_string($con, (string)$s); };
+    $seen = [];
+    foreach ($statusCells as $sc) {
+        $date = $sc['date'];
+        if (in_array($date, $seen, true)) continue;
+        $seen[] = $date;
+        $chk = @mysqli_query($con, "SELECT id FROM tblfwfa_status_dates WHERE status_date='" . $esc($date) . "' LIMIT 1");
+        if ($chk && mysqli_fetch_assoc($chk)) continue;
+        @mysqli_query($con, "INSERT INTO tblfwfa_status_dates (status_date, created_at) VALUES ('" . $esc($date) . "', NOW())");
+    }
 }
 
 // ---------- XLSX engine ----------
@@ -542,6 +558,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
 
         $sourceSheet = $target['name'];
         $statusCells = $map['statusCells'];
+        fw4a_record_status_dates($con, $statusCells);
         $rowAnchorCol = null;
         foreach ($map['colToField'] as $c => $f) {
             if ($f === 'site_locations') { $rowAnchorCol = $c; break; }

@@ -8,7 +8,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
 header('Pragma: no-cache');
 header('Expires: 0');
 
-include '../pages/connection.php';
+require_once __DIR__ . '/../pages/fw4a_data/fw4a_queries.php';
 
 $page = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
 $perPage = isset($_GET['per_page']) ? min(200, max(5, intval($_GET['per_page']))) : 5;
@@ -26,9 +26,8 @@ if (!in_array($sort, $allowedSorts)) $sort = 'locality';
 if ($sort === 'status') $sort = 'status_name';
 if (!in_array($order, ['ASC','DESC'])) $order = 'ASC';
 
-$currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = t.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-$statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
-$statusColorExpr = "(SELECT st.color FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+$statusNameExpr = fw4a_current_status_name_expr('t');
+$statusColorExpr = fw4a_current_status_color_expr('t');
 
 $where = ["locality != ''"];
 $params = [];
@@ -109,27 +108,12 @@ while ($row = mysqli_fetch_assoc($dataResult)) {
 mysqli_stmt_close($dataStmt);
 
 $ids = array_map(function ($r) { return intval($r['id']); }, $rows);
-if (!empty($ids)) {
-    $idList = implode(',', $ids);
-    $historyResult = mysqli_query($con, "SELECT h.fwfa_id, h.status_date, h.period, hs.name AS status_name, hs.color AS status_color, h.status_updated_at FROM tblfwfa_status_history h LEFT JOIN fw4a_status_types hs ON hs.id = h.status_type_id WHERE h.fwfa_id IN ($idList) ORDER BY h.status_date, h.period");
-    if ($historyResult) {
-        $historyMap = [];
-        while ($h = mysqli_fetch_assoc($historyResult)) {
-            $fid = intval($h['fwfa_id']);
-            $historyMap[$fid][$h['status_date']][$h['period']] = [
-                'name' => $h['status_name'],
-                'color' => $h['status_color'],
-                'updated_at' => $h['status_updated_at']
-            ];
-        }
-        mysqli_free_result($historyResult);
-        foreach ($rows as &$row) {
-            $fid = intval($row['id']);
-            $row['history'] = isset($historyMap[$fid]) ? $historyMap[$fid] : [];
-        }
-        unset($row);
-    }
+$historyMap = fw4a_history_map($con, $ids);
+foreach ($rows as &$row) {
+    $fid = intval($row['id']);
+    $row['history'] = isset($historyMap[$fid]) ? $historyMap[$fid] : [];
 }
+unset($row);
 
 echo json_encode([
     'data' => $rows,

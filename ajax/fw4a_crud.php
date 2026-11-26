@@ -127,7 +127,7 @@ function fw4a_dup_value($con, $field, $value, $excludeId = 0, $sourceSheet = '')
     return $row ? true : false;
 }
 
-$WRITE_ACTIONS = ['add', 'edit', 'delete', 'add_photo', 'remove_photo'];
+$WRITE_ACTIONS = ['add', 'edit', 'delete', 'add_photo', 'remove_photo', 'set_status_cell'];
 if (in_array($action, $WRITE_ACTIONS, true)) {
     if (!fw4a_can_manage()) {
         http_response_code(403);
@@ -139,6 +139,59 @@ if (in_array($action, $WRITE_ACTIONS, true)) {
         echo json_encode(['success' => false, 'error' => 'Invalid or missing security token. Reload the page and try again.']);
         exit;
     }
+}
+
+if ($action === 'set_status_cell') {
+    $id = intval($_POST['id'] ?? 0);
+    $date = trim((string)($_POST['status_date'] ?? ''));
+    $period = strtoupper(trim((string)($_POST['period'] ?? '')));
+    $status = trim((string)($_POST['status'] ?? ''));
+
+    $dateOk = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $dm)
+        && checkdate(intval($dm[2]), intval($dm[3]), intval($dm[1]));
+    if ($id <= 0 || !$dateOk || !in_array($period, ['AM', 'PM'], true) || !in_array($status, $VALID_STATUS, true)) {
+        echo json_encode(['success' => false, 'error' => 'Invalid status cell.']);
+        exit;
+    }
+
+    $site = mysqli_query($con, "SELECT id FROM tblfwfa WHERE id=$id LIMIT 1");
+    if (!$site || !mysqli_fetch_assoc($site)) {
+        echo json_encode(['success' => false, 'error' => 'Site not found.']);
+        exit;
+    }
+
+    $statusName = mysqli_real_escape_string($con, $status);
+    $st = mysqli_query($con, "SELECT id FROM fw4a_status_types WHERE name='$statusName' LIMIT 1");
+    $stRow = $st ? mysqli_fetch_assoc($st) : null;
+    if (!$stRow) {
+        echo json_encode(['success' => false, 'error' => 'Status type not found.']);
+        exit;
+    }
+    $statusTypeId = intval($stRow['id']);
+    $escDate = mysqli_real_escape_string($con, $date);
+    $updatedBy = mysqli_real_escape_string($con, isset($_SESSION['username']) ? (string)$_SESSION['username'] : (string)($_SESSION['role'] ?? ''));
+
+    $existing = mysqli_query($con, "SELECT id FROM tblfwfa_status_history WHERE fwfa_id=$id AND status_date='$escDate' AND period='$period' LIMIT 1");
+    if ($existing && mysqli_fetch_assoc($existing)) {
+        $ok = mysqli_query($con, "UPDATE tblfwfa_status_history SET status_type_id=$statusTypeId, status_updated_at=NOW(), status_updated_by='$updatedBy' WHERE fwfa_id=$id AND status_date='$escDate' AND period='$period'");
+    } else {
+        $ok = mysqli_query($con, "INSERT INTO tblfwfa_status_history (fwfa_id, status_date, period, status_type_id, status_updated_at, status_updated_by) VALUES ($id, '$escDate', '$period', $statusTypeId, NOW(), '$updatedBy')");
+    }
+    if (!$ok) {
+        echo json_encode(['success' => false, 'error' => mysqli_error($con)]);
+        exit;
+    }
+    $cell = mysqli_query($con, "SELECT st.name, st.color, h.status_updated_at FROM tblfwfa_status_history h "
+        . "LEFT JOIN fw4a_status_types st ON st.id = h.status_type_id "
+        . "WHERE h.fwfa_id=$id AND h.status_date='$escDate' AND h.period='$period' LIMIT 1");
+    $saved = $cell ? mysqli_fetch_assoc($cell) : null;
+    echo json_encode([
+        'success' => true,
+        'name' => $saved ? $saved['name'] : $status,
+        'color' => $saved ? $saved['color'] : '',
+        'updated_at' => $saved ? $saved['status_updated_at'] : '',
+    ]);
+    exit;
 }
 
 if ($action === 'add') {
@@ -196,7 +249,6 @@ if ($action === 'add') {
         exit;
     }
 
-    $new_renamed = escf($con, 'txt_new_renamed');
     $connection_type = escf($con, 'txt_connection_type');
     $down_time = escf($con, 'txt_down_time');
     $connectivity_status = escf($con, 'txt_connectivity_status');
@@ -214,7 +266,7 @@ if ($action === 'add') {
 
     $query = "INSERT INTO tblfwfa (
         item_no, locality, barangay, district, transport_location, transport_type,
-        site_code, new_renamed, site_locations, transfer_new_locations, remarks,
+        site_code, site_locations, transfer_new_locations, remarks,
         nationwide_id, site_type,
         date_of_activation, current_date_of_acceptance, latitude, longitude,
         procurement_initiative, installation_type, uat, conforme, strategy, link_type,
@@ -224,7 +276,7 @@ if ($action === 'add') {
         site_coordinator_name, source_sheet
     ) VALUES (
         " . ($item_no !== '' ? intval($item_no) : 'NULL') . ", '$locality', '$barangay', '$district', '$transport_location', '$transport_type',
-        '$site_code', '$new_renamed', '$site_locations', '$transfer_new_locations', '$remarks',
+        '$site_code', '$site_locations', '$transfer_new_locations', '$remarks',
         '$nationwide_id', '$site_type',
         $date_of_activation, $current_date_of_acceptance, " . ($latitude !== '' ? floatval($latitude) : 'NULL') . ", " . ($longitude !== '' ? floatval($longitude) : 'NULL') . ",
         " . ($procurement_initiative !== '' ? "'$procurement_initiative'" : 'NULL') . ", " . ($installation_type !== '' ? "'$installation_type'" : 'NULL') . ", $uat, $conforme, '$strategy', '$link_type',
@@ -295,7 +347,6 @@ if ($action === 'edit') {
     $source_sheet = escf($con, 'txt_edit_source_sheet');
     if ($source_sheet === '') $source_sheet = 'Manual Entry';
 
-    $new_renamed = escf($con, 'txt_edit_new_renamed');
     $connection_type = escf($con, 'txt_edit_connection_type');
     $down_time = escf($con, 'txt_edit_down_time');
     $connectivity_status = escf($con, 'txt_edit_connectivity_status');
@@ -359,7 +410,6 @@ if ($action === 'edit') {
         transport_location = '$transport_location',
         transport_type = '$transport_type',
         site_code = '$site_code',
-        new_renamed = '$new_renamed',
         site_locations = '$site_locations',
         transfer_new_locations = '$transfer_new_locations',
         remarks = '$remarks',

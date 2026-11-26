@@ -8,7 +8,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
 header('Pragma: no-cache');
 header('Expires: 0');
 
-include '../pages/connection.php';
+require_once __DIR__ . '/../pages/fw4a_data/fw4a_queries.php';
 
 $strategy = isset($_GET['strategy']) ? trim($_GET['strategy']) : '';
 $type     = isset($_GET['type']) ? trim($_GET['type']) : '';
@@ -42,8 +42,7 @@ if ($barangay !== '') {
 
 $whereClause = implode(' AND ', $where);
 
-$currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = t.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-$statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+$statusNameExpr = fw4a_current_status_name_expr('t');
 
 $query = "SELECT t.id, t.latitude, t.longitude, t.locality, t.barangay, t.district,
                  t.site_locations, t.site_type, t.site_code, t.nationwide_id, t.strategy,

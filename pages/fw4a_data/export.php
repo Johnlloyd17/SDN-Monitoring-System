@@ -9,23 +9,22 @@ use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 
-include "../connection.php";
+require_once __DIR__ . '/fw4a_queries.php';
 
 // Get filtering parameters from the query string (GET request)
 $filterLocality = isset($_GET['locality']) ? mysqli_real_escape_string($con, $_GET['locality']) : '';
 $filterBarangay = isset($_GET['barangay']) ? mysqli_real_escape_string($con, $_GET['barangay']) : '';
 $filterType = isset($_GET['type']) ? mysqli_real_escape_string($con, $_GET['type']) : '';
 $filterStrategy = isset($_GET['strategy']) ? mysqli_real_escape_string($con, $_GET['strategy']) : '';
-$format = isset($_GET['format']) ? strtolower($_GET['format']) : 'csv'; // csv or xlsx
+$format = isset($_GET['format']) ? strtolower($_GET['format']) : 'xlsx';
 
 // Current status comes from the latest AM/PM row in tblfwfa_status_history.
-$currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = tblfwfa.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-$statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+$statusNameExpr = fw4a_current_status_name_expr('tblfwfa');
 
 // Initialize the base SQL query - matching spreadsheet column order
 $query = "SELECT
             item_no, locality, barangay, district, transport_location, transport_type,
-            site_code, new_renamed, site_locations, transfer_new_locations, serial_number, remarks,
+            site_code, site_locations, transfer_new_locations, serial_number, remarks,
             nationwide_id, site_type,
             date_of_activation, current_date_of_acceptance, latitude, longitude,
             procurement_initiative, installation_type, uat, conforme, strategy, link_type, downtime_logs,
@@ -73,7 +72,6 @@ $headers = [
     'Transport Location' => 'transport_location',
     'Transport Type' => 'transport_type',
     'Site Code' => 'site_code',
-    'New Renamed' => 'new_renamed',
     'Site Locations' => 'site_locations',
     'Transfer/New Locations' => 'transfer_new_locations',
     'Serial Number' => 'serial_number',
@@ -145,36 +143,35 @@ if ($format === 'xlsx') {
         ['label' => '', 'start' => 4, 'end' => 4],            // E Transport Location
         ['label' => '', 'start' => 5, 'end' => 5],            // F Transport Type
         ['label' => '', 'start' => 6, 'end' => 6],            // G Site Code
-        ['label' => '', 'start' => 7, 'end' => 7],            // H New Renamed
-        ['label' => '', 'start' => 8, 'end' => 8],            // I Site Locations
-        ['label' => '', 'start' => 9, 'end' => 9],            // J Transfer/New Locations
-        ['label' => '', 'start' => 10, 'end' => 10],          // K Serial Number
-        ['label' => '', 'start' => 11, 'end' => 11],          // L Remarks
-        ['label' => '', 'start' => 12, 'end' => 12],          // M Nationwide ID
-        ['label' => '', 'start' => 13, 'end' => 13],          // N Site Type
-        ['label' => 'DATE OF ACTIVATION', 'start' => 14, 'end' => 15], // O-P
-        ['label' => 'COORDINATES', 'start' => 16, 'end' => 17],         // Q-R
-        ['label' => 'PROCUREMENT INITIATIVE', 'start' => 18, 'end' => 19], // S-T
-        ['label' => 'DOCUMENTS', 'start' => 20, 'end' => 21],            // U-V
-        ['label' => '', 'start' => 22, 'end' => 22],            // W Strategy
-        ['label' => '', 'start' => 23, 'end' => 23],            // X Link Type
-        ['label' => '', 'start' => 24, 'end' => 24],            // Y Downtime Logs
-        ['label' => '', 'start' => 25, 'end' => 25],            // Z Status
-        ['label' => '', 'start' => 26, 'end' => 26],            // AA Contact Details
+        ['label' => '', 'start' => 7, 'end' => 7],            // H Site Locations
+        ['label' => '', 'start' => 8, 'end' => 8],            // I Transfer/New Locations
+        ['label' => '', 'start' => 9, 'end' => 9],            // J Serial Number
+        ['label' => '', 'start' => 10, 'end' => 10],          // K Remarks
+        ['label' => '', 'start' => 11, 'end' => 11],          // L Nationwide ID
+        ['label' => '', 'start' => 12, 'end' => 12],          // M Site Type
+        ['label' => 'DATE OF ACTIVATION', 'start' => 13, 'end' => 14], // N-O
+        ['label' => 'COORDINATES', 'start' => 15, 'end' => 16],         // P-Q
+        ['label' => 'PROCUREMENT INITIATIVE', 'start' => 17, 'end' => 18], // R-S
+        ['label' => 'DOCUMENTS', 'start' => 19, 'end' => 20],            // T-U
+        ['label' => '', 'start' => 21, 'end' => 21],            // V Strategy
+        ['label' => '', 'start' => 22, 'end' => 22],            // W Link Type
+        ['label' => '', 'start' => 23, 'end' => 23],            // X Downtime Logs
+        ['label' => '', 'start' => 24, 'end' => 24],            // Y Status
+        ['label' => '', 'start' => 25, 'end' => 25],            // Z Contact Details
         // Extra columns
-        ['label' => '', 'start' => 27, 'end' => 27],            // Connection Type
-        ['label' => '', 'start' => 28, 'end' => 28],            // Down Time
-        ['label' => '', 'start' => 29, 'end' => 29],            // Connectivity Status
-        ['label' => '', 'start' => 30, 'end' => 30],            // Area Classification
-        ['label' => '', 'start' => 31, 'end' => 31],            // With DICT Free WiFi
-        ['label' => '', 'start' => 32, 'end' => 32],            // Last Monitored
-        ['label' => '', 'start' => 33, 'end' => 33],            // Monitoring Notes
-        ['label' => '', 'start' => 34, 'end' => 34],            // Replacement Form File
-        ['label' => '', 'start' => 35, 'end' => 35],            // Conforme File
-        ['label' => '', 'start' => 36, 'end' => 36],            // UAT File
-        ['label' => '', 'start' => 37, 'end' => 37],            // Additional UAT
-        ['label' => 'SITE COORDINATORS', 'start' => 38, 'end' => 39], // Site Coordinators
-        ['label' => '', 'start' => 40, 'end' => 40],            // Source Sheet
+        ['label' => '', 'start' => 26, 'end' => 26],            // Connection Type
+        ['label' => '', 'start' => 27, 'end' => 27],            // Down Time
+        ['label' => '', 'start' => 28, 'end' => 28],            // Connectivity Status
+        ['label' => '', 'start' => 29, 'end' => 29],            // Area Classification
+        ['label' => '', 'start' => 30, 'end' => 30],            // With DICT Free WiFi
+        ['label' => '', 'start' => 31, 'end' => 31],            // Last Monitored
+        ['label' => '', 'start' => 32, 'end' => 32],            // Monitoring Notes
+        ['label' => '', 'start' => 33, 'end' => 33],            // Replacement Form File
+        ['label' => '', 'start' => 34, 'end' => 34],            // Conforme File
+        ['label' => '', 'start' => 35, 'end' => 35],            // UAT File
+        ['label' => '', 'start' => 36, 'end' => 36],            // Additional UAT
+        ['label' => 'SITE COORDINATORS', 'start' => 37, 'end' => 38], // Site Coordinators
+        ['label' => '', 'start' => 39, 'end' => 39],            // Source Sheet
     ];
     
     // Write group headers (row 1)
@@ -281,33 +278,4 @@ if ($format === 'xlsx') {
     $writer->save('php://output');
     exit;
     
-} else {
-    // CSV output
-    header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename=DICT-SDN_FWFA_Database_' . date('Ymd_His') . '.csv');
-    
-    $output = fopen('php://output', 'w');
-    fwrite($output, "\xEF\xBB\xBF"); // UTF-8 BOM
-    
-    // Header row
-    fputcsv($output, $headerLabels);
-    
-    // Data rows
-    foreach ($rows as $row) {
-        $csvRow = [];
-        foreach ($headerFields as $field) {
-            $value = $row[$field] ?? '';
-            // Format boolean fields
-            if (in_array($field, ['uat', 'conforme'])) {
-                if ($value === '1' || $value === 1 || $value === true) $value = 'Yes';
-                elseif ($value === '0' || $value === 0 || $value === false) $value = 'No';
-                else $value = '';
-            }
-            $csvRow[] = $value;
-        }
-        fputcsv($output, $csvRow);
-    }
-    
-    fclose($output);
-    exit;
 }

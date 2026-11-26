@@ -11,31 +11,22 @@ if (!isset($_SESSION['role'])) {
     ob_start();
     include('../head_css.php');
     $isAdmin = ($_SESSION['role'] === 'Administrator' || $_SESSION['username'] === 'fwfasdn');
-    include "../connection.php";
+    require_once __DIR__ . '/fw4a_queries.php';
 
     $statusList = [];
-    $statusQ = mysqli_query($con, "SELECT name, color FROM fw4a_status_types WHERE is_active = 1 ORDER BY sort_order");
-    while ($s = mysqli_fetch_assoc($statusQ)) {
+    foreach (fw4a_status_options($con) as $s) {
         $statusList[$s['name']] = $s['color'];
     }
 
-    $statusDates = [];
+    $statusDates = fw4a_status_dates($con);
     $statusDateLabels = [];
-    $dateResult = mysqli_query($con, "SELECT DISTINCT status_date FROM tblfwfa_status_history ORDER BY status_date ASC");
-    if ($dateResult) {
-        while ($d = mysqli_fetch_assoc($dateResult)) {
-            $iso = $d['status_date'];
-            $statusDates[] = $iso;
-            $dt = DateTime::createFromFormat('Y-m-d', $iso);
-            $statusDateLabels[$iso] = $dt ? $dt->format('F j, Y') : $iso;
-        }
-        mysqli_free_result($dateResult);
+    foreach ($statusDates as $iso) {
+        $dt = DateTime::createFromFormat('Y-m-d', $iso);
+        $statusDateLabels[$iso] = $dt ? $dt->format('F j, Y') : $iso;
     }
 
-    $currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = t.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-    $currentStatusTypeExprTbl = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = tblfwfa.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-    $statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
-    $statusNameExprTbl = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExprTbl)";
+    $statusNameExpr = fw4a_current_status_name_expr('t');
+    $statusNameExprTbl = fw4a_current_status_name_expr('tblfwfa');
 ?>
 
     <body class="skin-black">
@@ -405,8 +396,8 @@ if (!isset($_SESSION['role'])) {
                 <?php if ($isAdmin) { ?>
                     <button id="importBtn" class="btn btn-success btn-sm"><i class="fa fa-download"></i> Import</button>
                     <input type="file" id="importFile" style="display:none;" accept=".csv, .xlsx" />
-                    <button id="exportBtn" class="btn btn-primary btn-sm"><i class="fa fa-file-text-o"></i> Export CSV</button>
                     <button id="exportXlsxBtn" class="btn btn-info btn-sm"><i class="fa fa-file-excel-o"></i> Export XLSX</button>
+                    <button id="addStatusDateBtn" class="btn btn-warning btn-sm"><i class="fa fa-calendar-plus-o"></i> Add Status Date</button>
                 <?php } ?>
             </div>
         </div>
@@ -426,7 +417,6 @@ if (!isset($_SESSION['role'])) {
                         <th rowspan="3">Transport Location</th>
                         <th rowspan="3">Transport Type</th>
                         <th rowspan="3">Site Code</th>
-                        <th rowspan="3">New Renamed</th>
                         <th rowspan="3">Site Locations</th>
                         <th rowspan="3" class="grp-narrow">Transfer/New Locations</th>
                         <th rowspan="3">Serial Number</th>
@@ -440,7 +430,7 @@ if (!isset($_SESSION['role'])) {
                         <th rowspan="3">Strategy</th>
                         <th rowspan="3">Link Type</th>
                         <th rowspan="3">Downtime Logs</th>
-                        <th colspan="<?php echo count($statusDates) * 2; ?>" class="grp">Status</th>
+                        <th colspan="<?php echo count($statusDates) * 2; ?>" class="grp status-group-head">Status</th>
                         <th rowspan="3">Contact Details</th>
                         <?php if ($isAdmin) { ?>
                             <th rowspan="3" style="width: 80px !important;">Option</th>
@@ -449,7 +439,7 @@ if (!isset($_SESSION['role'])) {
                     <!-- Row 2: Status date (other groups carry over via rowspan=2) -->
                     <tr class="grp-sub">
                         <?php foreach ($statusDates as $statusDate) { ?>
-                            <th colspan="2"><?php echo htmlspecialchars($statusDateLabels[$statusDate]); ?></th>
+                            <th class="status-date-head" colspan="2"><?php echo htmlspecialchars($statusDateLabels[$statusDate]); ?></th>
                         <?php } ?>
                     </tr>
                     <!-- Row 3: Group sub-headers (8 under the 4 groups + AM/PM under Status) -->
@@ -463,14 +453,14 @@ if (!isset($_SESSION['role'])) {
                         <th>UAT</th>
                         <th>Conforme</th>
                         <?php foreach ($statusDates as $statusDate) { ?>
-                            <th>AM</th>
-                            <th>PM</th>
+                            <th class="status-period-head">AM</th>
+                            <th class="status-period-head">PM</th>
                         <?php } ?>
                     </tr>
                 </thead>
                 <tbody id="tableBody">
                     <tr>
-                        <td colspan="<?php echo ($isAdmin ? 28 : 26) + count($statusDates) * 2; ?>" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td>
+                        <td colspan="<?php echo ($isAdmin ? 27 : 25) + count($statusDates) * 2; ?>" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td>
                     </tr>
                 </tbody>
             </table>
@@ -671,22 +661,36 @@ if (!isset($_SESSION['role'])) {
                 </div>
             </div>
         </div>
+        <?php if ($isAdmin) { ?>
+        <!-- ========================= ADD STATUS DATE MODAL ======================= -->
+        <div id="addStatusDateModal" class="modal fade">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <form id="addStatusDateForm">
+                        <div class="modal-header">
+                            <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+                            <h4 class="modal-title">Add Status Date</h4>
+                        </div>
+                        <div class="modal-body">
+                            <div id="addStatusDateAlert" style="display:none;" class="alert alert-danger"></div>
+                            <div class="form-group">
+                                <label>Date:</label>
+                                <input type="date" id="newStatusDate" class="form-control input-sm" required />
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <?php } ?>
         </div> <!-- /.row -->
         </section><!-- /.content -->
         </aside><!-- /.right-side -->
         </div><!-- ./wrapper -->
-
-        <!-- ========================= DETAIL SIDE PANEL ======================= -->
-        <div id="detailPanelOverlay" class="detail-overlay" onclick="closeDetailPanel(event)"></div>
-        <div id="detailPanel" class="detail-panel">
-            <div class="detail-header">
-                <div><i class="fa fa-info-circle"></i> Site Details</div>
-                <button type="button" class="close detail-close" onclick="closeDetailPanel()" aria-hidden="true">&times;</button>
-            </div>
-            <div class="detail-body" id="detailBody">
-                <div class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</div>
-            </div>
-        </div>
 
         <!-- jQuery 2.0.2 -->
     <?php }
@@ -699,6 +703,7 @@ include "../footer.php"; ?>
             var totalPages = 1;
             var searchTimeout = null;
             var isAdmin = <?php echo $isAdmin ? 'true' : 'false'; ?>;
+            var statusOptions = <?php echo json_encode(array_keys(isset($statusList) ? $statusList : [])); ?>;
             if (<?php echo $isAdmin ? 'true' : 'false'; ?>) {
                 <?php if (!isset($_SESSION['fw4a_csrf'])) { $_SESSION['fw4a_csrf'] = bin2hex(random_bytes(32)); } ?>
                 var csrfToken = "<?php echo $_SESSION['fw4a_csrf']; ?>";
@@ -789,7 +794,7 @@ include "../footer.php"; ?>
             function loadData(page) {
                 currentPage = page || 1;
                 var f = getFilters();
-                var colspan = (isAdmin ? 28 : 26) + statusDates.length * 2;
+                var colspan = (isAdmin ? 27 : 25) + statusDates.length * 2;
                 var params = 'page=' + currentPage +
                     '&per_page=' + perPage +
                     '&search=' + encodeURIComponent(f.search) +
@@ -820,7 +825,7 @@ include "../footer.php"; ?>
 
             function renderTable(rows) {
                 var tbody = document.getElementById('tableBody');
-                var colspan = (isAdmin ? 28 : 26) + statusDates.length * 2;
+                var colspan = (isAdmin ? 27 : 25) + statusDates.length * 2;
                 if (!rows || rows.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="' + colspan + '" class="text-center">No records found.</td></tr>';
                     return;
@@ -840,8 +845,7 @@ include "../footer.php"; ?>
                         cell(row.district) +
                         transportCell(row.transport_location, id) +
                         cell(row.transport_type) +
-                        '<td><a href="javascript:void(0);" class="detailLink" data-id="' + id + '" title="' + escHtml(row.site_code) + '">' + disp(row.site_code) + '</a></td>' +
-                        cell(row.new_renamed) +
+                        cell(row.site_code) +
                         cell(row.site_locations) +
                         cell(row.transfer_new_locations) +
                         cell(row.serial_number) +
@@ -871,26 +875,173 @@ include "../footer.php"; ?>
                     html += '</tr>';
                 });
                 tbody.innerHTML = html;
+                applyStickyColumns();
+            }
+
+            function applyStatusDateHeaders() {
+                $('#table thead tr.grp-row th.status-group-head').attr('colspan', statusDates.length * 2);
+                var subRows = $('#table thead tr.grp-sub');
+                subRows.eq(0).find('th.status-date-head').remove();
+                statusDates.forEach(function(d) {
+                    subRows.eq(0).append('<th class="status-date-head" colspan="2">' + escHtml(statusDateLabels[d] || d) + '</th>');
+                });
+                subRows.eq(1).find('th.status-period-head').remove();
+                statusDates.forEach(function() {
+                    subRows.eq(1).append('<th class="status-period-head">AM</th><th class="status-period-head">PM</th>');
+                });
+            }
+
+            function refreshStatusDates() {
+                return $.getJSON(basePath + 'fw4a_status_dates.php').done(function(res) {
+                    var next = (res && Array.isArray(res.dates)) ? res.dates : [];
+                    var changed = next.length !== statusDates.length ||
+                        next.some(function(d, i) { return d !== statusDates[i]; });
+                    if (changed) {
+                        statusDates = next;
+                        statusDateLabels = (res && res.labels) || {};
+                        applyStatusDateHeaders();
+                    }
+                });
+            }
+
+            $(document).on('click', '#addStatusDateBtn', function() {
+                $('#addStatusDateAlert').hide().text('');
+                $('#newStatusDate').val('');
+                $('#addStatusDateModal').modal('show');
+            });
+
+            $('#addStatusDateForm').on('submit', function(e) {
+                e.preventDefault();
+                var dateVal = $('#newStatusDate').val();
+                var alertBox = $('#addStatusDateAlert');
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
+                    alertBox.text('Please select a valid date.').show();
+                    return;
+                }
+                $.ajax({
+                    url: basePath + 'fw4a_add_status_date.php',
+                    method: 'POST',
+                    dataType: 'json',
+                    data: { date: dateVal, csrf_token: csrfToken },
+                    success: function(res) {
+                        if (!res || !res.success) {
+                            alertBox.text((res && res.error) ? res.error : 'Failed to add status date.').show();
+                            return;
+                        }
+                        $('#addStatusDateModal').modal('hide');
+                        refreshStatusDates().done(function() { loadData(currentPage); });
+                    },
+                    error: function() {
+                        alertBox.text('Failed to add status date.').show();
+                    }
+                });
+            });
+
+            function applyStickyColumns() {
+                var table = document.getElementById('table');
+                var headRow = table.querySelector('thead tr:first-child');
+                var frozen = isAdmin ? 9 : 8;
+                var left = 0;
+                for (var i = 0; i < frozen; i++) {
+                    var th = headRow.children[i];
+                    if (!th) break;
+                    th.classList.add('fw4a-sticky');
+                    if (i === frozen - 1) th.classList.add('fw4a-sticky-last');
+                    th.style.left = left + 'px';
+                    var bodyRows = table.querySelectorAll('tbody tr');
+                    for (var r = 0; r < bodyRows.length; r++) {
+                        var row = bodyRows[r];
+                        if (row.children.length <= frozen) continue;
+                        var td = row.children[i];
+                        if (!td) continue;
+                        td.classList.add('fw4a-sticky');
+                        if (i === frozen - 1) td.classList.add('fw4a-sticky-last');
+                        td.style.left = left + 'px';
+                    }
+                    left += th.getBoundingClientRect().width;
+                }
             }
 
             function statusCells(row) {
                 var html = '';
+                var siteId = parseInt(row.id);
                 var history = row.history || {};
                 statusDates.forEach(function(d) {
                     var am = history[d] && history[d].AM ? history[d].AM : null;
                     var pm = history[d] && history[d].PM ? history[d].PM : null;
-                    html += statusBadgeCell(am && am.name, am && am.color, am && am.updated_at) +
-                            statusBadgeCell(pm && pm.name, pm && pm.color, pm && pm.updated_at);
+                    html += statusBadgeCell(siteId, d, 'AM', am && am.name, am && am.color, am && am.updated_at) +
+                            statusBadgeCell(siteId, d, 'PM', pm && pm.name, pm && pm.color, pm && pm.updated_at);
                 });
                 return html;
             }
 
-            function statusBadgeCell(statusName, statusColor, updatedAt) {
+            function statusBadgeCell(id, date, period, statusName, statusColor, updatedAt) {
                 var color = statusColor || getStatusColor(statusName);
-                var name = (statusName !== null && statusName !== undefined && statusName !== '') ? escHtml(statusName) : '&mdash;';
+                var rawName = (statusName !== null && statusName !== undefined && statusName !== '') ? String(statusName) : '';
+                var name = rawName !== '' ? escHtml(rawName) : '&mdash;';
                 var title = (updatedAt !== null && updatedAt !== undefined && updatedAt !== '') ? 'Last changed: ' + escHtml(updatedAt) : '';
-                return '<td class="text-center"><span class="status-badge" style="background:' + color + '; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; display:inline-block;" title="' + title + '">' + name + '</span></td>';
+                var attrs = isAdmin
+                    ? ' class="text-center status-cell" data-id="' + id + '" data-date="' + escHtml(date) + '" data-period="' + period + '" data-status-name="' + escHtml(rawName) + '" title="Click to edit status"'
+                    : ' class="text-center"';
+                return '<td' + attrs + '><span class="status-badge" style="background:' + color + '; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; display:inline-block;" title="' + title + '">' + name + '</span></td>';
             }
+
+            $(document).on('click', '#tableBody td.status-cell', function() {
+                var td = $(this);
+                if (!isAdmin || td.find('select.status-edit-select').length) return;
+                var current = td.attr('data-status-name') || '';
+                var html = '<select class="status-edit-select"><option value="">— select —</option>';
+                statusOptions.forEach(function(n) {
+                    html += '<option value="' + escHtml(n) + '"' + (n === current ? ' selected' : '') + '>' + escHtml(n) + '</option>';
+                });
+                html += '</select>';
+                td.html(html);
+                td.find('select').focus();
+            });
+
+            $(document).on('change', '#tableBody select.status-edit-select', function() {
+                var sel = $(this);
+                var name = sel.val();
+                if (!name) return;
+                var td = sel.closest('td');
+                sel.prop('disabled', true);
+                var fd = new FormData();
+                fd.append('action', 'set_status_cell');
+                fd.append('csrf_token', csrfToken);
+                fd.append('id', td.attr('data-id'));
+                fd.append('status_date', td.attr('data-date'));
+                fd.append('period', td.attr('data-period'));
+                fd.append('status', name);
+                $.ajax({
+                    url: basePath + 'fw4a_crud.php',
+                    type: 'POST',
+                    data: fd,
+                    processData: false,
+                    contentType: false,
+                    dataType: 'json',
+                    success: function(res) {
+                        if (!res || !res.success) {
+                            alert((res && res.error) ? res.error : 'Failed to save status.');
+                            loadData(currentPage);
+                            return;
+                        }
+                        var savedName = String(res.name || name);
+                        var savedColor = res.color || getStatusColor(savedName);
+                        statusColors[savedName] = savedColor;
+                        var title = res.updated_at ? 'Last changed: ' + escHtml(res.updated_at) : '';
+                        td.attr('data-status-name', savedName).attr('title', 'Click to edit status');
+                        td.html('<span class="status-badge" style="background:' + savedColor + '; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; display:inline-block;" title="' + title + '">' + escHtml(savedName) + '</span>');
+                    },
+                    error: function() {
+                        alert('Failed to save status.');
+                        loadData(currentPage);
+                    }
+                });
+            });
+
+            $(document).on('keydown', '#tableBody select.status-edit-select', function(e) {
+                if (e.key === 'Escape') loadData(currentPage);
+            });
 
             function disp(v) {
                 if (v === null || v === undefined || v === '') return '&mdash;';
@@ -1427,10 +1578,14 @@ include "../footer.php"; ?>
                             msg += ', ' + data.skipped + ' skipped';
                         }
                         console.log('[Import Result]', msg, data);
-                        showToast(msg + '. Reloading...', 'success');
-                        setTimeout(function() {
-                            location.reload();
-                        }, 1500);
+                        showToast(msg, 'success');
+                        clearSelection();
+                        refreshStatusDates().always(function() {
+                            loadData(currentPage);
+                            loadFilters();
+                            loadStats();
+                            loadMapData();
+                        });
                     } else {
                         showToast(data.error || 'Import failed.', 'danger');
                     }
@@ -1438,15 +1593,6 @@ include "../footer.php"; ?>
             });
 
             // ========== EXPORT ==========
-            $('#exportBtn').on('click', function() {
-                var f = getFilters();
-                var url = 'export.php?locality=' + encodeURIComponent(f.locality) +
-                    '&barangay=' + encodeURIComponent(f.barangay) +
-                    '&type=' + encodeURIComponent(f.type) +
-                    '&strategy=' + encodeURIComponent(f.strategy) +
-                    '&format=csv';
-                window.location.href = url;
-            });
             $('#exportXlsxBtn').on('click', function() {
                 var f = getFilters();
                 var url = 'export.php?locality=' + encodeURIComponent(f.locality) +
@@ -1487,6 +1633,7 @@ include "../footer.php"; ?>
 
             var statusColors = <?php echo json_encode($statusList); ?>;
             var statusDates = <?php echo json_encode($statusDates); ?>;
+            var statusDateLabels = <?php echo json_encode($statusDateLabels); ?>;
 
             function getStatusColor(status) {
                 return statusColors[status] || '#999999';
@@ -2043,38 +2190,6 @@ include "../footer.php"; ?>
                     return html;
             }
 
-            function renderDetailPanel(item) {
-                document.getElementById('detailBody').innerHTML = buildDetailHtml(item);
-            }
-
-            function openDetailPanel(id) {
-                document.getElementById('detailBody').innerHTML = '<div class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</div>';
-                $('#detailPanel').addClass('open');
-                $('#detailPanelOverlay').addClass('open');
-                document.body.style.overflow = 'hidden';
-                $.getJSON(basePath + 'fw4a_get_item.php?action=item&id=' + id, function(item) {
-                    renderDetailPanel(item);
-                }).fail(function() {
-                    document.getElementById('detailBody').innerHTML = '<div class="alert alert-danger">Failed to load item details.</div>';
-                });
-            }
-
-            window.closeDetailPanel = function(e) {
-                if (e && e.target !== e.currentTarget) return;
-                $('#detailPanel').removeClass('open');
-                $('#detailPanelOverlay').removeClass('open');
-                document.body.style.overflow = '';
-            };
-
-            $(document).on('click', '.detailLink', function() {
-                openDetailPanel($(this).attr('data-id'));
-            });
-
-            $(document).on('keydown', function(e) {
-                if (e.key === 'Escape' && $('#detailPanel').hasClass('open')) {
-                    closeDetailPanel();
-                }
-            });
             $(document).on('click', '.transportLink', function() {
                 var id = $(this).attr('data-id');
                 document.getElementById('siteDetailModalBody').innerHTML =
@@ -2088,6 +2203,7 @@ include "../footer.php"; ?>
                 });
             });
             // ========== INIT ==========
+            window.addEventListener('resize', applyStickyColumns);
             loadFilters();
             loadData(1);
             initMap();
@@ -2592,59 +2708,6 @@ include "../footer.php"; ?>
             box-shadow: inset 0 0 0 2px #3c8dbc;
         }
 
-        /* ========== DETAIL SIDE PANEL ========== */
-        .detail-panel {
-            position: fixed;
-            top: 0;
-            right: -620px;
-            width: 620px;
-            max-width: 100vw;
-            height: 100%;
-            background: #fff;
-            z-index: 9999;
-            box-shadow: -4px 0 14px rgba(0, 0, 0, 0.25);
-            transition: right 0.3s ease;
-            display: flex;
-            flex-direction: column;
-        }
-        .detail-panel.open {
-            right: 0;
-        }
-        .detail-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.4);
-            z-index: 9998;
-            display: none;
-        }
-        .detail-overlay.open {
-            display: block;
-        }
-        .detail-header {
-            padding: 14px 18px;
-            background: #3c8dbc;
-            color: #fff;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-weight: bold;
-            font-size: 15px;
-            flex-shrink: 0;
-        }
-        .detail-header .detail-close {
-            color: #fff;
-            opacity: 1;
-            font-size: 24px;
-            text-shadow: none;
-        }
-        .detail-body {
-            overflow-y: auto;
-            padding: 16px;
-            flex: 1;
-        }
         .detail-card {
             background: #fdfefe;
             border: 1px solid #dfe4e8;
@@ -2702,23 +2765,39 @@ include "../footer.php"; ?>
             margin-top: 2px;
             word-break: break-word;
         }
-        .detailLink {
-            color: #3c8dbc;
-            font-weight: 600;
-            cursor: pointer;
-            text-decoration: none;
-        }
-        .detailLink:hover {
-            text-decoration: underline;
+        .box-body.table-responsive {
+            padding-left: 0;
+            margin-left: 0;
         }
         #table {
-            min-width: 2700px;
+            width: max-content;
+            min-width: 100%;
             margin-bottom: 0;
+            margin-left: 0;
+            padding-left: 0;
         }
         #table th,
         #table td {
             white-space: nowrap;
             vertical-align: middle;
+        }
+        #table thead tr:first-child th.fw4a-sticky,
+        #table tbody td.fw4a-sticky {
+            position: sticky;
+            z-index: 2;
+            background-color: #ffffff;
+            box-shadow: 1px 0 0 #ddd;
+        }
+        #table thead tr:first-child th.fw4a-sticky {
+            z-index: 4;
+            background-color: #3c8dbc;
+        }
+        #table thead tr:first-child th.fw4a-sticky-last,
+        #table tbody td.fw4a-sticky-last {
+            box-shadow: 3px 0 0 #3c8dbc;
+        }
+        #tableBody tr:hover td.fw4a-sticky {
+            background-color: #e8f4fd !important;
         }
         .grp-row th,
         .grp-sub th {
@@ -2769,6 +2848,14 @@ include "../footer.php"; ?>
             font-weight: 700;
             color: #fff !important;
         }
+        #table td.status-cell {
+            cursor: pointer;
+        }
+        #table select.status-edit-select {
+            max-width: 150px;
+            font-size: 11px;
+            padding: 2px 4px;
+        }
         .file-link {
             color: #3c8dbc;
             word-break: break-all;
@@ -2777,14 +2864,12 @@ include "../footer.php"; ?>
         .file-link:hover {
             text-decoration: underline;
         }
-        .detailLink,
         .transportLink {
             color: #3c8dbc;
             font-weight: 600;
             cursor: pointer;
             text-decoration: none;
         }
-        .detailLink:hover,
         .transportLink:hover {
             text-decoration: underline;
         }

@@ -15,9 +15,8 @@ if (!isset($_SESSION['role'])) {
     <body class="skin-black">
         <!-- header logo: style can be found in header.less -->
         <?php
-        include "../connection.php";
-        $currentStatusTypeExpr = "(SELECT h.status_type_id FROM tblfwfa_status_history h WHERE h.fwfa_id = tblfwfa.id ORDER BY h.status_date DESC, (h.period = 'PM') DESC, h.id DESC LIMIT 1)";
-        $statusNameExpr = "(SELECT st.name FROM fw4a_status_types st WHERE st.id = $currentStatusTypeExpr)";
+        require_once __DIR__ . '/fw4a_queries.php';
+        $statusNameExpr = fw4a_current_status_name_expr('tblfwfa');
         ?>
         <?php include('../header.php'); ?>
 
