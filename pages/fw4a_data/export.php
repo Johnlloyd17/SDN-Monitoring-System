@@ -28,7 +28,7 @@ $query = "SELECT
             contact_details, connection_type, down_time, connectivity_status,
             area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
             replacement_form_file, conforme_file, uat_file, additional_uat,
-            site_coordinator_name, contact_details, source_sheet
+            site_coordinator_name, contact_details
           FROM tblfwfa
           WHERE 1=1";
 
@@ -99,7 +99,6 @@ $headers = [
     'Additional UAT' => 'additional_uat',
     'Name (Site Coordinators)' => 'site_coordinator_name',
     'Contact Details (Coord)' => 'contact_details',
-    'Source Sheet' => 'source_sheet',
 ];
 $baseHeaderLabels = array_keys($headers);
 
@@ -317,7 +316,7 @@ if ($format === 'xlsx') {
     }
 
     // Fixed sensible widths (no auto-size across all columns)
-    $widthByLabel = array_combine($baseHeaderLabels, [10, 16, 16, 12, 20, 18, 16, 16, 24, 24, 24, 18, 16, 16, 16, 14, 14, 20, 20, 8, 8, 16, 16, 16, 16, 16, 18, 18, 16, 16, 24, 24, 24, 24, 24, 24, 24, 24, 16]);
+    $widthByLabel = array_combine($baseHeaderLabels, [10, 16, 16, 12, 20, 18, 16, 16, 24, 24, 24, 18, 16, 16, 16, 14, 14, 20, 20, 8, 8, 16, 16, 16, 16, 16, 18, 18, 16, 16, 24, 24, 24, 24, 24, 24, 24, 24]);
     $widths = [];
     foreach ($headerLabels as $label) {
         $widths[] = $widthByLabel[$label] ?? 16;
