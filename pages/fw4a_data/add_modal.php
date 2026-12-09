@@ -40,7 +40,7 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             </div>
                             <div class="form-group">
                                 <label>Connection Type:</label>
-                                <select name="txt_connection_type" class="form-control input-sm">
+                                <select  class="form-control input-sm">
                                     <option value="">-- Select --</option>
                                     <option value="Satellite">Satellite</option>
                                     <option value="Fiber">Fiber</option>
@@ -86,15 +86,15 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             </div>
                             <div class="form-group">
                                 <label>Down Time:</label>
-                                <input name="txt_down_time" class="form-control input-sm" type="datetime-local" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Connectivity Status:</label>
-                                <input name="txt_connectivity_status" class="form-control input-sm" type="text" placeholder="Connectivity Status" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Area Classification:</label>
-                                <select name="txt_area_classification" class="form-control input-sm">
+                                
                                     <option value="">-- Select --</option>
                                     <option value="GIDA">GIDA</option>
                                     <option value="NON-GIDA">NON-GIDA</option>
@@ -102,7 +102,7 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             </div>
                             <div class="form-group">
                                 <label>With DICT Free WiFi:</label>
-                                <select name="txt_with_dict_free_wifi" class="form-control input-sm">
+                                
                                     <option value="">-- Select --</option>
                                     <option value="Yes">Yes</option>
                                     <option value="No">No</option>
@@ -110,11 +110,11 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             </div>
                             <div class="form-group">
                                 <label>Last Monitored:</label>
-                                <input name="txt_last_monitored_at" class="form-control input-sm" type="datetime-local" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Monitoring Notes:</label>
-                                <textarea name="txt_monitoring_notes" class="form-control input-sm" placeholder="Monitoring Notes" rows="2"></textarea>
+                                
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -173,19 +173,19 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             </div>
                             <div class="form-group">
                                 <label>Replacement Form File:</label>
-                                <input name="txt_replacement_form_file" class="form-control input-sm" type="url" placeholder="URL / Google Drive link" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Conforme File:</label>
-                                <input name="txt_conforme_file" class="form-control input-sm" type="url" placeholder="URL / Google Drive link" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>UAT File:</label>
-                                <input name="txt_uat_file" class="form-control input-sm" type="url" placeholder="URL / Google Drive link" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Additional UAT:</label>
-                                <input name="txt_additional_uat" class="form-control input-sm" type="url" placeholder="URL / Google Drive link" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Name (Site Coordinators):</label>
@@ -193,7 +193,7 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             </div>
                             <div class="form-group">
                                 <label>Contact Details:</label>
-                                <input name="txt_contact_details" class="form-control input-sm" type="text" placeholder="Contact Details" />
+                                
                             </div>
                             <div class="form-group">
                                 <label>Remarks:</label>

@@ -21,11 +21,9 @@ $FIELD_BY_COL = [
     14 => 'date_of_activation', 15 => 'current_date_of_acceptance', 16 => 'latitude', 17 => 'longitude',
     18 => 'procurement_initiative', 19 => 'installation_type', 20 => 'uat', 21 => 'conforme',
     22 => 'strategy', 23 => 'link_type', 24 => 'downtime_logs', 25 => 'status',
-    26 => 'contact_details', 27 => 'connection_type', 28 => 'down_time',
-    29 => 'connectivity_status', 30 => 'area_classification', 31 => 'with_dict_free_wifi',
-    32 => 'last_monitored_at', 33 => 'monitoring_notes', 34 => 'replacement_form_file',
-    35 => 'conforme_file', 36 => 'uat_file', 37 => 'additional_uat',
-    38 => 'site_coordinator_name', 39 => 'contact_details', 40 => 'source_sheet',
+    26 => 'contact_details',
+
+    38 => 'site_coordinator_name', 40 => 'source_sheet',
 ];
 
 // Header labels (normalized) → DB field
@@ -48,12 +46,19 @@ $LABEL_MAP = [
     'strategy' => 'strategy', 'link type' => 'link_type',
     'downtime logs' => 'downtime_logs', 'downtime log' => 'downtime_logs',
     'status' => 'status',
-    'replacement form file' => 'replacement_form_file',
-    'conforme file' => 'conforme_file',
-    'uat file' => 'uat_file', 'uat f ile' => 'uat_file',
-    'additional uat' => 'additional_uat',
+
     'name' => 'site_coordinator_name', 'site coordinators' => 'site_coordinator_name',
     'contact details' => 'contact_details',
+    'sdn site coordinators directory' => 'contact_details',
+    'sdn site coordinators directory contact details' => 'contact_details',
+];
+
+// Known-but-not-stored column labels (dropped from tblfwfa but may appear in XLSX).
+// These will be skipped without aborting, and listed in the import summary.
+$IGNORED_HEADERS = [
+    'connection type', 'down time', 'connectivity status', 'area classification',
+    'with dict free wifi', 'last monitored at', 'monitoring notes',
+    'replacement form file', 'conforme file', 'uat file', 'additional uat',
 ];
 
 // Columns that must be present by header name. Status dates are checked separately.
@@ -62,7 +67,7 @@ $REQUIRED_FIELDS = [
     'site_code', 'site_locations', 'transfer_new_locations',
     'serial_number', 'remarks', 'nationwide_id', 'site_type', 'date_of_activation',
     'latitude', 'longitude', 'procurement_initiative', 'installation_type',
-    'uat', 'conforme', 'strategy', 'link_type', 'downtime_logs', 'contact_details',
+    'uat', 'conforme', 'strategy', 'link_type', 'downtime_logs',
 ];
 
 function isValidFileExtension($filename) {
@@ -74,6 +79,30 @@ function isValidFileExtension($filename) {
 function normLabel($s) {
     $s = strtolower(trim((string)$s));
     return trim(preg_replace('/[\s_\-\.\/]+/', ' ', $s));
+}
+
+// True when a header column belongs to a known-but-not-stored column.
+// $candidates: every label form seen for the column (row 1, row 3, combined, resolved label).
+// $ignored: $IGNORED_HEADERS entries. Both sides are normalized and stripped of any
+// leading "XX (" column prefix / trailing ")" before comparison.
+function isIgnoredHeader(array $candidates, array $ignored) {
+    $clean = function ($s) {
+        $s = normLabel($s);
+        $s = preg_replace('/^[a-z]{1,3}\s*\(\s*/', '', $s);
+        $s = preg_replace('/\s*\)$/', '', $s);
+        return trim($s);
+    };
+    $ignoredClean = [];
+    foreach ($ignored as $entry) {
+        $n = $clean($entry);
+        if ($n !== '') $ignoredClean[] = $n;
+    }
+    foreach ($candidates as $cand) {
+        $n = $clean($cand);
+        if ($n === '') continue;
+        if (in_array($n, $ignoredClean, true)) return true;
+    }
+    return false;
 }
 
 // Excel serial number -> Y-m-d. Fractional serials (date+time) -> date only.
@@ -139,6 +168,29 @@ function normalizeBool($value) {
     return null; // unknown marker — leave NULL, caller decides
 }
 
+// Normalize the Site Coordinators contact details cell into one number per line.
+// Handles numeric cells (Excel drops the leading 0) and strings holding several
+// numbers separated by newlines, commas, semicolons, slashes or 2+ spaces.
+function normalizeContacts($v) {
+    if ($v === null || $v === '') return '';
+    $parts = [];
+    if (is_int($v) || is_float($v)) {
+        $parts[] = sprintf('%.0f', $v);
+    } else {
+        foreach (preg_split('/\r\n|\r|\n|\\\\n|[,;\/]| {2,}/', (string)$v) as $part) {
+            $part = trim($part);
+            if ($part !== '') $parts[] = $part;
+        }
+    }
+    $out = [];
+    foreach ($parts as $part) {
+        // 10 digits starting with 9: restore the leading 0 lost by Excel.
+        if (preg_match('/^9\d{9}$/', $part)) $part = '0' . $part;
+        if (!in_array($part, $out, true)) $out[] = $part;
+    }
+    return implode("\n", $out);
+}
+
 /**
  * Resolve a status label against fw4a_status_types by trimmed, case-insensitive text.
  * Unknown values are reported with the row tag and fall back to No Data; no status is created.
@@ -194,12 +246,10 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $strategy     = $g('strategy');
     $linkType     = $g('link_type');
     $downtimeLogs = $g('downtime_logs');
-    $replFile     = $g('replacement_form_file');
-    $confFile     = $g('conforme_file');
-    $uatFile      = $g('uat_file');
-    $addUat       = $g('additional_uat');
+
     $coordName    = $g('site_coordinator_name');
-    $contact      = $g('contact_details');
+    $contact      = normalizeContacts($g('contact_details'));
+
 
     $tag = $item_no !== '' ? "item_no=$item_no" : ($siteCode !== '' ? "site_code=$siteCode" : '');
     if ($rowLabel !== '') $tag = $tag !== '' ? "$rowLabel ($tag)" : $rowLabel;
@@ -259,13 +309,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
     $str = function ($s) use ($esc) { return $s !== '' ? "'" . $esc($s) . "'" : 'NULL'; };
     $num = function ($n) { return $n !== null ? (string)$n : 'NULL'; };
 
-    $connectionType = $g('connection_type');
-    $downTime = $g('down_time');
-    $connectivityStatus = $g('connectivity_status');
-    $areaClassification = $g('area_classification');
-    $withDictFreeWifi = $g('with_dict_free_wifi');
-    $lastMonitoredAt = $g('last_monitored_at');
-    $monitoringNotes = $g('monitoring_notes');
+
 
     $siteCond = $siteCode !== '' ? "site_code = '" . $esc($siteCode) . "'" : 'site_code IS NULL';
     $itemCond = $item_no !== '' ? 'item_no = ' . intval($item_no) : 'item_no IS NULL';
@@ -280,10 +324,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
         date_of_activation, current_date_of_acceptance, latitude, longitude,
         procurement_initiative, installation_type, uat, conforme, strategy, link_type,
         downtime_logs,
-        contact_details, connection_type, down_time, connectivity_status,
-        area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
-        replacement_form_file, conforme_file, uat_file, additional_uat,
-        site_coordinator_name, source_sheet
+        site_coordinator_name, contact_details, source_sheet
     ) VALUES (
         " . ($item_no !== '' ? intval($item_no) : 'NULL') . ", " . $str($locality) . ", " . $str($barangay) . ", " . $str($district) . ", "
         . $str($transportLocation) . ", " . $str($transportType) . ", "
@@ -292,10 +333,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
         . ($actVal !== null ? "'$actVal'" : 'NULL') . ", " . ($accVal !== null ? "'$accVal'" : 'NULL') . ", " . $num($lat) . ", " . $num($lng) . ", "
         . $str($procurement) . ", " . $str($installation) . ", " . ($uat !== null ? (string)$uat : 'NULL') . ", " . ($conforme !== null ? (string)$conforme : 'NULL') . ", "
         . $str($strategy) . ", " . $str($linkType) . ", " . $str($downtimeLogs) . ", "
-        . $str($contact) . ", " . $str($connectionType) . ", " . $str($downTime) . ", " . $str($connectivityStatus) . ", "
-        . $str($areaClassification) . ", " . $str($withDictFreeWifi) . ", " . $str($lastMonitoredAt) . ", " . $str($monitoringNotes) . ", "
-        . $str($replFile) . ", " . $str($confFile) . ", " . $str($uatFile) . ", " . $str($addUat) . ", "
-        . $str($coordName) . ", " . $str($sourceSheet)
+        . $str($coordName) . ", " . $str($contact) . ", " . $str($sourceSheet)
     . ")";
 
     if (@mysqli_query($con, $query)) return ['ok', intval(mysqli_insert_id($con))];
@@ -441,7 +479,7 @@ function xlsxExpandMerges(&$rows, $merges) {
  * Build a name-based header map. Status columns are dynamic: any column with a
  * real/text date in row 2 and AM/PM in row 3 becomes Status/<date>/<period>.
  */
-function xlsxHeaderMap($rows, $labelMap) {
+function xlsxHeaderMap($rows, $labelMap, $ignoredHeaders = []) {
     $maxCols = 0;
     for ($r = 0; $r < 3; $r++) {
         if (!isset($rows[$r])) continue;
@@ -452,6 +490,7 @@ function xlsxHeaderMap($rows, $labelMap) {
     $unmatched = [];
     $found = [];
     $usedFields = [];
+    $skipped = [];
 
     for ($c = 0; $c < $maxCols; $c++) {
         $r1 = isset($rows[0][$c]) ? (string)$rows[0][$c] : '';
@@ -471,6 +510,19 @@ function xlsxHeaderMap($rows, $labelMap) {
         $label = $g3 !== '' ? $g3 : ($g2 !== '' ? $g2 : $g1);
         if ($label === '') continue;
         if (in_array($label, ['am', 'pm'], true)) continue;
+
+        // Known-but-not-stored column? Check every label form for this column.
+        $candidates = [
+            trim($r1),
+            trim($r3),
+            trim(trim($r1) . '/' . trim($r3)),
+            $label,
+        ];
+        if (isIgnoredHeader($candidates, $ignoredHeaders)) {
+            $skipped[] = colName($c) . ' (' . $label . ')';
+            $found[] = $label;
+            continue;
+        }
 
         if (isset($labelMap[$label])) {
             $field = $labelMap[$label];
@@ -494,6 +546,7 @@ function xlsxHeaderMap($rows, $labelMap) {
         'unmatched' => $unmatched,
         'found' => $found,
         'fields' => $usedFields,
+        'skipped' => $skipped,
     ];
 }
 
@@ -531,7 +584,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
 
         $rows = $d['rows'];
         xlsxExpandMerges($rows, $d['merges']);
-        $map = xlsxHeaderMap($rows, $LABEL_MAP);
+        $map = xlsxHeaderMap($rows, $LABEL_MAP, $IGNORED_HEADERS);
 
         $hasAM = false; $hasPM = false;
         foreach ($map['statusCells'] as $sc) {
@@ -671,7 +724,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
     }
 
     ob_clean();
-    $response = ['success' => true, 'inserted' => $inserted, 'skipped' => $skipped, 'sheet' => $extension === 'xlsx' ? $sourceSheet : null];
+    $response = ['success' => true, 'inserted' => $inserted, 'skipped' => $skipped + ($extension === 'xlsx' && isset($map['skipped']) ? count($map['skipped']) : 0), 'sheet' => $extension === 'xlsx' ? $sourceSheet : null];
     if ($hardError !== null) { $response['success'] = false; $response['error'] = $hardError; }
     if (count($warnings) > 0) {
         $response['warn_count'] = count($warnings);

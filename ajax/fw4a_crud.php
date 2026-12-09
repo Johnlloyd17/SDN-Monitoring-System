@@ -217,12 +217,7 @@ if ($action === 'add') {
     $strategy = escf($con, 'txt_strategy');
     $status = escf($con, 'txt_status');
     $link_type = escf($con, 'txt_link_type');
-    $replacement_form_file = escf($con, 'txt_replacement_form_file');
-    $conforme_file = escf($con, 'txt_conforme_file');
-    $uat_file = escf($con, 'txt_uat_file');
-    $additional_uat = escf($con, 'txt_additional_uat');
     $name = escf($con, 'txt_site_coordinator_name');
-    $contact_details = escf($con, 'txt_contact_details');
     $remarks = escf($con, 'txt_remarks');
     $source_sheet = escf($con, 'txt_source_sheet');
     if ($source_sheet === '') $source_sheet = 'Manual Entry';
@@ -249,13 +244,7 @@ if ($action === 'add') {
         exit;
     }
 
-    $connection_type = escf($con, 'txt_connection_type');
-    $down_time = escf($con, 'txt_down_time');
-    $connectivity_status = escf($con, 'txt_connectivity_status');
-    $area_classification = escf($con, 'txt_area_classification');
-    $with_dict_free_wifi = escf($con, 'txt_with_dict_free_wifi');
-    $last_monitored_at = escf($con, 'txt_last_monitored_at');
-    $monitoring_notes = escf($con, 'txt_monitoring_notes');
+
 
     $statusTypeId = null;
     $updatedBy = isset($_SESSION['username']) ? $_SESSION['username'] : ($_SESSION['role'] ?? '');
@@ -270,9 +259,6 @@ if ($action === 'add') {
         nationwide_id, site_type,
         date_of_activation, current_date_of_acceptance, latitude, longitude,
         procurement_initiative, installation_type, uat, conforme, strategy, link_type,
-        contact_details, connection_type, down_time, connectivity_status,
-        area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
-        replacement_form_file, conforme_file, uat_file, additional_uat,
         site_coordinator_name, source_sheet
     ) VALUES (
         " . ($item_no !== '' ? intval($item_no) : 'NULL') . ", '$locality', '$barangay', '$district', '$transport_location', '$transport_type',
@@ -280,10 +266,8 @@ if ($action === 'add') {
         '$nationwide_id', '$site_type',
         $date_of_activation, $current_date_of_acceptance, " . ($latitude !== '' ? floatval($latitude) : 'NULL') . ", " . ($longitude !== '' ? floatval($longitude) : 'NULL') . ",
         " . ($procurement_initiative !== '' ? "'$procurement_initiative'" : 'NULL') . ", " . ($installation_type !== '' ? "'$installation_type'" : 'NULL') . ", $uat, $conforme, '$strategy', '$link_type',
-        '$contact_details', '$connection_type', " . ($down_time !== '' ? "'$down_time'" : 'NULL') . ", '$connectivity_status',
-        '$area_classification', " . ($with_dict_free_wifi !== '' ? "'$with_dict_free_wifi'" : 'NULL') . ", " . ($last_monitored_at !== '' ? "'$last_monitored_at'" : 'NULL') . ", '$monitoring_notes',
-        " . ($replacement_form_file !== '' ? "'$replacement_form_file'" : 'NULL') . ", " . ($conforme_file !== '' ? "'$conforme_file'" : 'NULL') . ", " . ($uat_file !== '' ? "'$uat_file'" : 'NULL') . ", " . ($additional_uat !== '' ? "'$additional_uat'" : 'NULL') . ",
-        '$name', '$source_sheet'
+ 
+                '$name', '$source_sheet',
     )";
 
     @mysqli_begin_transaction($con);
@@ -337,23 +321,18 @@ if ($action === 'edit') {
     $strategy = escf($con, 'txt_edit_strategy');
     $status = escf($con, 'txt_edit_status');
     $link_type = escf($con, 'txt_edit_link_type');
-    $replacement_form_file = escf($con, 'txt_edit_replacement_form_file');
-    $conforme_file = escf($con, 'txt_edit_conforme_file');
-    $uat_file = escf($con, 'txt_edit_uat_file');
-    $additional_uat = escf($con, 'txt_edit_additional_uat');
+
+
+
+
     $name = escf($con, 'txt_edit_site_coordinator_name');
-    $contact_details = escf($con, 'txt_edit_contact_details');
+
     $remarks = escf($con, 'txt_edit_remarks');
     $source_sheet = escf($con, 'txt_edit_source_sheet');
     if ($source_sheet === '') $source_sheet = 'Manual Entry';
 
-    $connection_type = escf($con, 'txt_edit_connection_type');
-    $down_time = escf($con, 'txt_edit_down_time');
-    $connectivity_status = escf($con, 'txt_edit_connectivity_status');
-    $area_classification = escf($con, 'txt_edit_area_classification');
-    $with_dict_free_wifi = escf($con, 'txt_edit_with_dict_free_wifi');
-    $last_monitored_at = escf($con, 'txt_edit_last_monitored_at');
-    $monitoring_notes = escf($con, 'txt_edit_monitoring_notes');
+
+
 
     $enumError = validateEnumField($status, $VALID_STATUS, 'Status')
         ?? validateEnumField($procurement_initiative, $VALID_PROCUREMENT_INITIATIVE, 'Procurement Initiative')
@@ -425,20 +404,11 @@ if ($action === 'edit') {
         conforme = $conforme,
         strategy = '$strategy',
         link_type = '$link_type',
-        contact_details = '$contact_details',
-        connection_type = '$connection_type',
-        down_time = " . ($down_time !== '' ? "'$down_time'" : 'NULL') . ",
-        connectivity_status = '$connectivity_status',
-        area_classification = '$area_classification',
-        with_dict_free_wifi = " . ($with_dict_free_wifi !== '' ? "'$with_dict_free_wifi'" : 'NULL') . ",
-        last_monitored_at = " . ($last_monitored_at !== '' ? "'$last_monitored_at'" : 'NULL') . ",
-        monitoring_notes = '$monitoring_notes',
-        replacement_form_file = " . ($replacement_form_file !== '' ? "'$replacement_form_file'" : 'NULL') . ",
-        conforme_file = " . ($conforme_file !== '' ? "'$conforme_file'" : 'NULL') . ",
-        uat_file = " . ($uat_file !== '' ? "'$uat_file'" : 'NULL') . ",
-        additional_uat = " . ($additional_uat !== '' ? "'$additional_uat'" : 'NULL') . ",
-        site_coordinator_name = '$name',
-        contact_details = '$contact_details',
+        
+        
+        
+        
+        
         remarks = '$remarks',
         source_sheet = '$source_sheet'
         WHERE id = $id";

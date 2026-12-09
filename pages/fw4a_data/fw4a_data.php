@@ -431,7 +431,7 @@ if (!isset($_SESSION['role'])) {
                         <th rowspan="3">Link Type</th>
                         <th rowspan="3">Downtime Logs</th>
                         <th colspan="<?php echo count($statusDates) * 2; ?>" class="grp status-group-head">Status</th>
-                        <th rowspan="3">Contact Details</th>
+                        <th class="grp">SDN Site Coordinators Directory</th>
                         <?php if ($isAdmin) { ?>
                             <th rowspan="3" style="width: 80px !important;">Option</th>
                         <?php } ?>
@@ -441,6 +441,7 @@ if (!isset($_SESSION['role'])) {
                         <?php foreach ($statusDates as $statusDate) { ?>
                             <th class="status-date-head" colspan="2"><?php echo htmlspecialchars($statusDateLabels[$statusDate]); ?></th>
                         <?php } ?>
+                        <th class="contact-group-head" rowspan="2">Contact Details</th>
                     </tr>
                     <!-- Row 3: Group sub-headers (8 under the 4 groups + AM/PM under Status) -->
                     <tr class="grp-sub">
@@ -500,15 +501,7 @@ if (!isset($_SESSION['role'])) {
                                     <div class="form-group"><label>District:</label><input type="text" name="txt_edit_district" id="edit_district" class="form-control input-sm" /></div>
                                     <div class="form-group"><label>Transport Location:</label><input type="text" name="txt_edit_transport_location" id="edit_transport_location" class="form-control input-sm" /></div>
                                     <div class="form-group"><label>Transport Type:</label><input type="text" name="txt_edit_transport_type" id="edit_transport_type" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Connection Type:</label>
-                                        <select name="txt_edit_connection_type" id="edit_connection_type" class="form-control input-sm">
-                                            <option value="">-- Select --</option>
-                                            <option value="Satellite">Satellite</option>
-                                            <option value="Fiber">Fiber</option>
-                                            <option value="SIM">SIM</option>
-                                            <option value="Other">Other</option>
-                                        </select>
-                                    </div>
+
                                     <div class="form-group"><label>Site Locations:</label><input type="text" name="txt_edit_site_locations" id="edit_site_locations" class="form-control input-sm" /></div>
                                     <div class="form-group"><label>Transfer/New Locations:</label><input type="text" name="txt_edit_transfer_new_locations" id="edit_transfer_new_locations" class="form-control input-sm" /></div>
                                     <div class="form-group"><label>Site Code:</label><input type="text" name="txt_edit_site_code" id="edit_site_code" class="form-control input-sm" /></div>
@@ -518,24 +511,12 @@ if (!isset($_SESSION['role'])) {
                                     <div class="form-group"><label>Current Date of Acceptance:</label><input type="date" name="txt_edit_current_date_of_acceptance" id="edit_current_date_of_acceptance" class="form-control input-sm" /></div>
                                     <div class="form-group"><label>Latitude:</label><input type="number" step="0.0000001" min="-90" max="90" name="txt_edit_latitude" id="edit_latitude" class="form-control input-sm" /></div>
                                     <div class="form-group"><label>Longitude:</label><input type="number" step="0.0000001" min="-180" max="180" name="txt_edit_longitude" id="edit_longitude" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Down Time:</label><input type="datetime-local" name="txt_edit_down_time" id="edit_down_time" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Connectivity Status:</label><input type="text" name="txt_edit_connectivity_status" id="edit_connectivity_status" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Area Classification:</label>
-                                        <select name="txt_edit_area_classification" id="edit_area_classification" class="form-control input-sm">
-                                            <option value="">-- Select --</option>
-                                            <option value="GIDA">GIDA</option>
-                                            <option value="NON-GIDA">NON-GIDA</option>
-                                        </select>
-                                    </div>
-                                    <div class="form-group"><label>With DICT Free WiFi:</label>
-                                        <select name="txt_edit_with_dict_free_wifi" id="edit_with_dict_free_wifi" class="form-control input-sm">
-                                            <option value="">-- Select --</option>
-                                            <option value="Yes">Yes</option>
-                                            <option value="No">No</option>
-                                        </select>
-                                    </div>
-                                    <div class="form-group"><label>Last Monitored:</label><input type="datetime-local" name="txt_edit_last_monitored_at" id="edit_last_monitored_at" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Monitoring Notes:</label><textarea name="txt_edit_monitoring_notes" id="edit_monitoring_notes" class="form-control input-sm" rows="2"></textarea></div>
+
+
+
+
+
+
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group"><label>Procurement Initiative:</label>
@@ -577,12 +558,12 @@ if (!isset($_SESSION['role'])) {
                                         </select>
                                     </div>
                                     <div class="form-group"><label>Link Type:</label><input type="text" name="txt_edit_link_type" id="edit_link_type" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Replacement Form File:</label><input type="url" name="txt_edit_replacement_form_file" id="edit_replacement_form_file" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Conforme File:</label><input type="url" name="txt_edit_conforme_file" id="edit_conforme_file" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>UAT File:</label><input type="url" name="txt_edit_uat_file" id="edit_uat_file" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Additional UAT:</label><input type="url" name="txt_edit_additional_uat" id="edit_additional_uat" class="form-control input-sm" /></div>
+
+
+
+
                                     <div class="form-group"><label>Name (Site Coordinators):</label><input type="text" name="txt_edit_site_coordinator_name" id="edit_site_coordinator_name" class="form-control input-sm" /></div>
-                                    <div class="form-group"><label>Contact Details:</label><input type="text" name="txt_edit_contact_details" id="edit_contact_details" class="form-control input-sm" /></div>
+
                                     <div class="form-group"><label>Remarks:</label><textarea name="txt_edit_remarks" id="edit_remarks" class="form-control input-sm"></textarea></div>
                                     <input type="hidden" name="txt_edit_source_sheet" id="edit_source_sheet" value="" />
                                 </div>
@@ -864,7 +845,8 @@ include "../footer.php"; ?>
                         cell(row.link_type) +
                         cell(row.downtime_logs) +
                         statusCells(row) +
-                        cell(row.contact_details);
+                        contactCell(row.contact_details);
+
                     if (isAdmin) {
                         html += '<td class="option-buttons">' +
                             '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
@@ -882,8 +864,10 @@ include "../footer.php"; ?>
                 $('#table thead tr.grp-row th.status-group-head').attr('colspan', statusDates.length * 2);
                 var subRows = $('#table thead tr.grp-sub');
                 subRows.eq(0).find('th.status-date-head').remove();
+                var contactHead = subRows.eq(0).find('th.contact-group-head');
                 statusDates.forEach(function(d) {
-                    subRows.eq(0).append('<th class="status-date-head" colspan="2">' + escHtml(statusDateLabels[d] || d) + '</th>');
+                    var th = '<th class="status-date-head" colspan="2">' + escHtml(statusDateLabels[d] || d) + '</th>';
+                    if (contactHead.length) contactHead.before(th); else subRows.eq(0).append(th);
                 });
                 subRows.eq(1).find('th.status-period-head').remove();
                 statusDates.forEach(function() {
@@ -1051,6 +1035,14 @@ include "../footer.php"; ?>
 
             function cell(v) {
                 return '<td><span class="fw4a-cell-text">' + disp(v) + '</span></td>';
+            }
+
+            // Contact details: escaped text, multi-line values on separate lines, empty when absent.
+            function contactCell(v) {
+                if (v === null || v === undefined || v === '') return '<td></td>';
+                var lines = String(v).split(/\r\n|\r|\n|\\n/);
+                var html = lines.map(function(line) { return escHtml(line); }).join('<br>');
+                return '<td class="fw4a-contact-cell">' + html + '</td>';
             }
 
             function boolCell(v) {
@@ -1311,7 +1303,7 @@ include "../footer.php"; ?>
                     $('#edit_district').val(item.district);
                     $('#edit_transport_location').val(item.transport_location);
                     $('#edit_transport_type').val(item.transport_type);
-                    $('#edit_connection_type').val(item.connection_type || '');
+
                     $('#edit_site_locations').val(item.site_locations);
                     $('#edit_transfer_new_locations').val(item.transfer_new_locations);
                     $('#edit_site_code').val(item.site_code);
@@ -1321,12 +1313,12 @@ include "../footer.php"; ?>
                     $('#edit_current_date_of_acceptance').val(item.current_date_of_acceptance || '');
                     $('#edit_latitude').val(item.latitude);
                     $('#edit_longitude').val(item.longitude);
-                    $('#edit_down_time').val(item.down_time ? item.down_time.replace(' ', 'T') : '');
-                    $('#edit_connectivity_status').val(item.connectivity_status || '');
-                    $('#edit_area_classification').val(item.area_classification || '');
-                    $('#edit_with_dict_free_wifi').val(item.with_dict_free_wifi || '');
-                    $('#edit_last_monitored_at').val(item.last_monitored_at ? item.last_monitored_at.replace(' ', 'T') : '');
-                    $('#edit_monitoring_notes').val(item.monitoring_notes || '');
+
+
+
+
+
+
                     $('#edit_procurement_initiative').val(item.procurement_initiative || '');
                     $('#edit_installation_type').val(item.installation_type || '');
                     $('#edit_uat').prop('checked', String(item.uat) === '1' || item.uat === 1 || item.uat === true);
@@ -1334,12 +1326,9 @@ include "../footer.php"; ?>
                     $('#edit_strategy').val(item.strategy);
                     $('#edit_status').val(item.status_name || '');
                     $('#edit_link_type').val(item.link_type);
-                    $('#edit_replacement_form_file').val(item.replacement_form_file);
-                    $('#edit_conforme_file').val(item.conforme_file);
-                    $('#edit_uat_file').val(item.uat_file);
-                    $('#edit_additional_uat').val(item.additional_uat);
+
                     $('#edit_site_coordinator_name').val(item.site_coordinator_name);
-                    $('#edit_contact_details').val(item.contact_details);
+                    
                     $('#edit_remarks').val(item.remarks);
                     $('#edit_source_sheet').val(item.source_sheet || '');
                     $('#editModal').modal('show');
@@ -2177,15 +2166,12 @@ include "../footer.php"; ?>
                 ].join(''));
 
                 html += card('Files', [
-                    field('Replacement Form File', fileLink(item.replacement_form_file), true),
-                    field('Conforme File', fileLink(item.conforme_file), true),
-                    field('UAT File', fileLink(item.uat_file), true),
-                    field('Additional UAT', fileLink(item.additional_uat), true)
+
                 ].join(''));
 
                 html += card('Site Coordinator', [
                     field('Name (Site Coordinators)', escVal(item.site_coordinator_name)),
-                    field('Contact Details', escVal(item.contact_details))
+
                 ].join(''));
 
                     return html;
