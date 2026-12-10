@@ -18,13 +18,18 @@ $strategy = isset($_GET['strategy']) ? trim($_GET['strategy']) : '';
 $type = isset($_GET['type']) ? trim($_GET['type']) : '';
 $locality = isset($_GET['locality']) ? trim($_GET['locality']) : '';
 $barangay = isset($_GET['barangay']) ? trim($_GET['barangay']) : '';
-$sort = isset($_GET['sort']) ? trim($_GET['sort']) : 'locality';
+// No sort argument means the default spreadsheet/file order (source_row, then id).
+$sort = isset($_GET['sort']) ? trim($_GET['sort']) : '';
 $order = isset($_GET['order']) ? strtoupper($_GET['order']) : 'ASC';
 
 $allowedSorts = ['item_no','locality','barangay','district','transport_location','transport_type','site_locations','transfer_new_locations','site_code','nationwide_id','site_type','date_of_activation','current_date_of_acceptance','latitude','longitude','procurement_initiative','installation_type','uat','conforme','strategy','status','status_name','link_type','site_coordinator_name','contact_details','remarks'];
-if (!in_array($sort, $allowedSorts)) $sort = 'locality';
+if ($sort !== '' && !in_array($sort, $allowedSorts)) $sort = '';
 if ($sort === 'status') $sort = 'status_name';
 if (!in_array($order, ['ASC','DESC'])) $order = 'ASC';
+
+$orderBy = $sort !== ''
+    ? "ORDER BY $sort $order"
+    : 'ORDER BY (t.source_row IS NULL) ASC, t.source_row ASC, t.id ASC';
 
 $statusNameExpr = fw4a_current_status_name_expr('t');
 $statusColorExpr = fw4a_current_status_color_expr('t');
@@ -93,7 +98,7 @@ $total = intval($totalRow['total']);
 $totalPages = max(1, ceil($total / $perPage));
 mysqli_stmt_close($countStmt);
 
-$dataQuery = "SELECT t.*, COALESCE($statusNameExpr, 'No Data') AS status_name, COALESCE($statusColorExpr, '#999999') AS status_color FROM tblfwfa t WHERE $whereClause ORDER BY $sort $order LIMIT ? OFFSET ?";
+$dataQuery = "SELECT t.*, COALESCE($statusNameExpr, 'No Data') AS status_name, COALESCE($statusColorExpr, '#999999') AS status_color FROM tblfwfa t WHERE $whereClause $orderBy LIMIT ? OFFSET ?";
 $dataTypes = $types . 'ii';
 $dataParams = array_merge($params, [$perPage, $offset]);
 $dataStmt = mysqli_prepare($con, $dataQuery);
@@ -122,5 +127,6 @@ echo json_encode([
     'total' => $total,
     'page' => $page,
     'per_page' => $perPage,
-    'total_pages' => $totalPages
+    'total_pages' => $totalPages,
+    'file_order' => $sort === ''
 ]);

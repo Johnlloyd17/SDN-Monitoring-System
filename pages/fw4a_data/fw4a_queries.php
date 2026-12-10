@@ -36,22 +36,69 @@ if (!function_exists('fw4a_current_status_color_expr')) {
     }
 }
 
-/** Display-only status date used when the FW4A table has no records. */
+/** Display-only status date used when the FW4A table shows no date columns. */
 if (!defined('FW4A_PLACEHOLDER_STATUS_DATE')) {
     define('FW4A_PLACEHOLDER_STATUS_DATE', '2026-01-01');
 }
 
-/** All status dates from history and imported headers, including all-blank ones, oldest first. */
+/**
+ * Whether tblfwfa_status_dates has the optional `source` column added by
+ * migration 018. Cached per request; the code works before and after the
+ * migration so the column can be added without a deploy.
+ */
+if (!function_exists('fw4a_status_dates_has_source')) {
+    function fw4a_status_dates_has_source($con)
+    {
+        static $hasSource = null;
+        if ($hasSource !== null) return $hasSource;
+
+        $hasSource = false;
+        $r = @mysqli_query($con, "SHOW COLUMNS FROM tblfwfa_status_dates LIKE 'source'");
+        if ($r) {
+            $hasSource = mysqli_num_rows($r) > 0;
+            mysqli_free_result($r);
+        }
+        return $hasSource;
+    }
+}
+
+/** WHERE clause for registry dates that must stay visible without history. */
+if (!function_exists('fw4a_status_dates_manual_where')) {
+    function fw4a_status_dates_manual_where($hasSource)
+    {
+        return $hasSource ? "source = 'manual'" : 'created_at IS NULL';
+    }
+}
+
+/**
+ * Status date columns to display, oldest first.
+ *
+ * A date is shown only when it has real history (at least one AM/PM status) or
+ * was added manually with the Add Status Date button. Import-registered dates
+ * that have no history stay in the registry but are hidden, so stale/blank
+ * spreadsheet columns no longer create empty UI columns.
+ *
+ * Before migration 018 adds `source`, manual dates are the registry rows with a
+ * NULL created_at (the add endpoint uses that marker); imported rows keep a
+ * real created_at. After the migration, `source = 'manual'` is used instead.
+ */
 if (!function_exists('fw4a_status_dates')) {
     function fw4a_status_dates($con)
     {
+        // No FW4A records at all: show one display-only default column.
         $hasRows = mysqli_query($con, "SELECT 1 FROM tblfwfa WHERE locality != '' LIMIT 1");
         $empty = !$hasRows || mysqli_num_rows($hasRows) === 0;
         if ($hasRows) mysqli_free_result($hasRows);
         if ($empty) return [FW4A_PLACEHOLDER_STATUS_DATE];
 
+        $manualWhere = fw4a_status_dates_manual_where(fw4a_status_dates_has_source($con));
+
+        $sql = "SELECT DISTINCT status_date FROM tblfwfa_status_history WHERE status_type_id IS NOT NULL"
+            . " UNION SELECT status_date FROM tblfwfa_status_dates WHERE $manualWhere"
+            . " ORDER BY status_date ASC";
+
         $dates = [];
-        $r = mysqli_query($con, 'SELECT status_date FROM tblfwfa_status_dates UNION SELECT DISTINCT status_date FROM tblfwfa_status_history ORDER BY status_date ASC');
+        $r = mysqli_query($con, $sql);
         if ($r) {
             while ($x = mysqli_fetch_assoc($r)) $dates[] = $x['status_date'];
             mysqli_free_result($r);

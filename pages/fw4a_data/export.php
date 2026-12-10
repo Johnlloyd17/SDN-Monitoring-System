@@ -11,6 +11,87 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 require_once __DIR__ . '/fw4a_queries.php';
 
+/**
+ * Build an associative array from two parallel lists without ever throwing.
+ *
+ * The FW4A export fatal was caused by a stale, hand-maintained width list whose
+ * length (38) no longer matched the header list (26). Both lists are now derived
+ * from the single $columnDefs definition below, so the counts always match; this
+ * guard only protects future edits. On a mismatch it pads/truncates, logs the
+ * counts (and optional row id) via error_log, and returns a usable map.
+ */
+function safeArrayCombine(array $keys, array $values, $context = '', $rowId = null)
+{
+    $keyCount = count($keys);
+    $valueCount = count($values);
+    if ($keyCount === $valueCount) {
+        return array_combine($keys, $values);
+    }
+
+    error_log(sprintf(
+        '[fw4a export] array_combine count mismatch (%s%s): %d keys vs %d values. Padding/truncating.',
+        $context !== '' ? $context : 'unknown context',
+        $rowId !== null ? ', row id ' . $rowId : '',
+        $keyCount,
+        $valueCount
+    ));
+
+    if ($keyCount > $valueCount) {
+        $values = array_pad($values, $keyCount, '');
+    } else {
+        $values = array_slice($values, 0, $keyCount);
+    }
+
+    return array_combine($keys, $values);
+}
+
+// Data-cell merges for the export, mirroring the on-screen table: rows merge
+// only when the spreadsheet merged them together (same anchor source row),
+// their values still match, and their source rows are contiguous (so filtered
+// gaps and edited values split a block). Status columns are never merged.
+//
+// @return array field => list of spans indexed by row (0 = covered by the cell above)
+function exportMergeSpans(array $rows, array $fields)
+{
+    $count = count($rows);
+    $anchors = [];
+    foreach ($rows as $row) {
+        $decoded = isset($row['merge_info']) ? json_decode((string)$row['merge_info'], true) : null;
+        $anchors[] = is_array($decoded) ? $decoded : [];
+    }
+
+    $spans = [];
+    foreach ($fields as $field) {
+        $spans[$field] = array_fill(0, $count, 1);
+        $i = 0;
+        while ($i < $count) {
+            $anchor = isset($anchors[$i][$field]) ? (string)$anchors[$i][$field] : '';
+            $value = (string)($rows[$i][$field] ?? '');
+            // Nothing visible to merge when the anchor cell is blank.
+            if ($anchor === '' || $value === '') {
+                $i++;
+                continue;
+            }
+            $j = $i + 1;
+            while ($j < $count) {
+                $nextAnchor = isset($anchors[$j][$field]) ? (string)$anchors[$j][$field] : '';
+                if ($nextAnchor !== $anchor) break;
+                if ((string)($rows[$j][$field] ?? '') !== $value) break;
+                $prevSource = $rows[$j - 1]['source_row'] ?? null;
+                $nextSource = $rows[$j]['source_row'] ?? null;
+                if ($prevSource === null || $nextSource === null || (int)$nextSource !== (int)$prevSource + 1) break;
+                $j++;
+            }
+            $spans[$field][$i] = $j - $i;
+            for ($k = $i + 1; $k < $j; $k++) {
+                $spans[$field][$k] = 0;
+            }
+            $i = $j;
+        }
+    }
+    return $spans;
+}
+
 // Get filtering parameters from the query string (GET request)
 $filterLocality = isset($_GET['locality']) ? mysqli_real_escape_string($con, $_GET['locality']) : '';
 $filterBarangay = isset($_GET['barangay']) ? mysqli_real_escape_string($con, $_GET['barangay']) : '';
@@ -27,8 +108,7 @@ $query = "SELECT
             procurement_initiative, installation_type, uat, conforme, strategy, link_type, downtime_logs,
             contact_details, connection_type, down_time, connectivity_status,
             area_classification, with_dict_free_wifi, last_monitored_at, monitoring_notes,
-            replacement_form_file, conforme_file, uat_file, additional_uat,
-            site_coordinator_name, contact_details
+            replacement_form_file, conforme_file, uat_file, additional_uat, source_row, merge_info
           FROM tblfwfa
           WHERE 1=1";
 
@@ -46,6 +126,10 @@ if (!empty($filterStrategy)) {
     $query .= " AND strategy = '$filterStrategy'";
 }
 
+// Default spreadsheet/file order, the only order in which data-cell merges
+// are meaningful (same order as the on-screen table).
+$query .= " ORDER BY (source_row IS NULL) ASC, source_row ASC, id ASC";
+
 $result = mysqli_query($con, $query);
 if (!$result) {
     http_response_code(500);
@@ -59,36 +143,39 @@ while ($row = mysqli_fetch_assoc($result)) {
 }
 mysqli_free_result($result);
 
-// Define column headers matching the spreadsheet layout (A..AL)
-$headers = [
-    'Item No.' => 'item_no',
-    'Locality' => 'locality',
-    'Barangay' => 'barangay',
-    'District' => 'district',
-    'Transport Location' => 'transport_location',
-    'Transport Type' => 'transport_type',
-    'Site Code' => 'site_code',
-    'Site Locations' => 'site_locations',
-    'Transfer/New Locations' => 'transfer_new_locations',
-    'Serial Number' => 'serial_number',
-    'Remarks' => 'remarks',
-    'Nationwide ID' => 'nationwide_id',
-    'Site Type' => 'site_type',
-    'Date of Activation' => 'date_of_activation',
-    'Current Date of Acceptance' => 'current_date_of_acceptance',
-    'Latitude' => 'latitude',
-    'Longitude' => 'longitude',
-    'Procurement Initiative' => 'procurement_initiative',
-    'Installation Type' => 'installation_type',
-    'UAT' => 'uat',
-    'Conforme' => 'conforme',
-    'Strategy' => 'strategy',
-    'Link Type' => 'link_type',
-    'Downtime Logs' => 'downtime_logs',
-    'Name (Site Coordinators)' => 'site_coordinator_name',
-    'Contact Details (Coord)' => 'contact_details',
+// ONE ordered column definition drives the headers, the row values and the
+// column widths, so they can never drift apart. Status date columns are
+// inserted dynamically after "Downtime Logs" (see below); their width falls
+// back to 16 in the width loop.
+$columnDefs = [
+    ['label' => 'Item No.',                   'field' => 'item_no',                    'width' => 10],
+    ['label' => 'Locality',                   'field' => 'locality',                   'width' => 16],
+    ['label' => 'Barangay',                   'field' => 'barangay',                   'width' => 16],
+    ['label' => 'District',                   'field' => 'district',                   'width' => 12],
+    ['label' => 'Transport Location',         'field' => 'transport_location',         'width' => 20],
+    ['label' => 'Transport Type',             'field' => 'transport_type',             'width' => 18],
+    ['label' => 'Site Code',                  'field' => 'site_code',                  'width' => 16],
+    ['label' => 'Site Locations',             'field' => 'site_locations',             'width' => 16],
+    ['label' => 'Transfer/New Locations',     'field' => 'transfer_new_locations',     'width' => 24],
+    ['label' => 'Serial Number',              'field' => 'serial_number',              'width' => 24],
+    ['label' => 'Remarks',                    'field' => 'remarks',                    'width' => 24],
+    ['label' => 'Nationwide ID',              'field' => 'nationwide_id',              'width' => 18],
+    ['label' => 'Site Type',                  'field' => 'site_type',                  'width' => 16],
+    ['label' => 'Date of Activation',         'field' => 'date_of_activation',         'width' => 16],
+    ['label' => 'Current Date of Acceptance', 'field' => 'current_date_of_acceptance', 'width' => 16],
+    ['label' => 'Latitude',                   'field' => 'latitude',                   'width' => 14],
+    ['label' => 'Longitude',                  'field' => 'longitude',                  'width' => 14],
+    ['label' => 'Procurement Initiative',     'field' => 'procurement_initiative',     'width' => 20],
+    ['label' => 'Installation Type',          'field' => 'installation_type',          'width' => 20],
+    ['label' => 'UAT',                        'field' => 'uat',                        'width' => 8],
+    ['label' => 'Conforme',                   'field' => 'conforme',                   'width' => 8],
+    ['label' => 'Strategy',                   'field' => 'strategy',                   'width' => 16],
+    ['label' => 'Link Type',                  'field' => 'link_type',                  'width' => 16],
+    ['label' => 'Downtime Logs',              'field' => 'downtime_logs',              'width' => 16],
+    ['label' => 'Contact Details (Coord)',    'field' => 'contact_details',            'width' => 24],
 ];
-$baseHeaderLabels = array_keys($headers);
+$baseHeaderLabels = array_column($columnDefs, 'label');
+$baseWidths = array_column($columnDefs, 'width');
 
 $statusDates = fw4a_status_dates($con);
 $statusLabels = [];
@@ -111,9 +198,9 @@ foreach ($rows as &$row) {
 }
 unset($row);
 $orderedHeaders = [];
-foreach ($headers as $label => $field) {
-    $orderedHeaders[$label] = $field;
-    if ($label === 'Downtime Logs') {
+foreach ($columnDefs as $col) {
+    $orderedHeaders[$col['label']] = $col['field'];
+    if ($col['field'] === 'downtime_logs') {
         foreach ($statusLabels as $statusLabel) {
             $orderedHeaders[$statusLabel] = $statusLabel;
         }
@@ -123,6 +210,14 @@ $headers = $orderedHeaders;
 
 $headerLabels = array_keys($headers);
 $headerFields = array_values($headers);
+
+// Data-cell merge plan (Status columns are not in $columnDefs, so they never merge).
+// Contact Details is deliberately excluded: every exported row keeps the full
+// contact text (1-2 numbers or a long message) instead of a merged cell.
+$mergeFields = array_values(array_filter(array_column($columnDefs, 'field'), function ($field) {
+    return $field !== 'contact_details';
+}));
+$mergeSpans = exportMergeSpans($rows, $mergeFields);
 
 if ($format === 'xlsx') {
     // PhpSpreadsheet is required; never write a note into a downloaded file.
@@ -147,6 +242,7 @@ if ($format === 'xlsx') {
     $sheet->setTitle('FW4A Export');
     
     $colCount = count($headerLabels);
+    $contactHeaderIndex = array_search('Contact Details (Coord)', $headerLabels, true);
     
     // Row 1: Group headers (merged) - matching spreadsheet structure
     $groupHeaders = [];
@@ -158,7 +254,6 @@ if ($format === 'xlsx') {
         'COORDINATES' => ['Latitude', 'Longitude'],
         'PROCUREMENT INITIATIVE' => ['Procurement Initiative', 'Installation Type'],
         'DOCUMENTS' => ['UAT', 'Conforme'],
-        'SITE COORDINATORS' => ['Name (Site Coordinators)', 'Contact Details (Coord)'],
     ];
     foreach ($mergeGroups as $groupLabel => $labels) {
         $idxs = [];
@@ -171,6 +266,15 @@ if ($format === 'xlsx') {
             $groupHeaders[$idxs[0]] = ['label' => $groupLabel, 'start' => $idxs[0], 'end' => $idxs[1]];
             $groupHeaders[$idxs[1]] = null;
         }
+    }
+    // Contact Details: "SDN Site Coordinators Directory" in row 1, then
+    // "Contact Details" spanning rows 2-3 (mirrors the on-screen table).
+    if ($contactHeaderIndex !== false) {
+        $groupHeaders[$contactHeaderIndex] = [
+            'label' => 'SDN Site Coordinators Directory',
+            'start' => $contactHeaderIndex,
+            'end' => $contactHeaderIndex,
+        ];
     }
     $statusEnds = [];
     foreach ($statusLabels as $label) {
@@ -229,6 +333,8 @@ if ($format === 'xlsx') {
                     $statusMergeRanges[] = $statusDateStartCols[$info['date']] . '2:' . $colLetter . '2';
                 }
             }
+        } elseif ($idx === $contactHeaderIndex) {
+            $value = 'Contact Details';
         } else {
             $value = $label;
         }
@@ -241,6 +347,12 @@ if ($format === 'xlsx') {
     }
     foreach ($statusMergeRanges as $range) {
         $sheet->mergeCells($range);
+    }
+
+    // Contact Details is one title spanning the two sub-header rows (2-3).
+    if ($contactHeaderIndex !== false) {
+        $contactLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($contactHeaderIndex + 1);
+        $sheet->mergeCells($contactLetter . '2:' . $contactLetter . '3');
     }
 
     // Row 3: AM/PM sub-headers under each status date
@@ -303,8 +415,25 @@ if ($format === 'xlsx') {
         $rowNum++;
     }
 
-    // Fixed sensible widths (no auto-size across all columns)
-    $widthByLabel = array_combine($baseHeaderLabels, [10, 16, 16, 12, 20, 18, 16, 16, 24, 24, 24, 18, 16, 16, 16, 14, 14, 20, 20, 8, 8, 16, 16, 16, 16, 16, 18, 18, 16, 16, 24, 24, 24, 24, 24, 24, 24, 24]);
+    // Apply the data-cell merges after every value is written; mergeCells()
+    // blanks the covered cells by default, keeping the anchor value.
+    foreach ($mergeFields as $field) {
+        $colIdx = array_search($field, $headerFields, true);
+        if ($colIdx === false) continue;
+        $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIdx + 1);
+        foreach ($mergeSpans[$field] as $rowIdx => $span) {
+            if ($span > 1) {
+                $start = 4 + $rowIdx;
+                $sheet->mergeCells($colLetter . $start . ':' . $colLetter . ($start + $span - 1));
+            }
+        }
+    }
+
+    // Fixed sensible widths (no auto-size across all columns). Both lists come
+    // from $columnDefs, so their lengths always match; safeArrayCombine only
+    // guards against future edits. Status labels are absent here and fall back
+    // to 16 in the width loop below.
+    $widthByLabel = safeArrayCombine($baseHeaderLabels, $baseWidths, 'FW4A export column widths');
     $widths = [];
     foreach ($headerLabels as $label) {
         $widths[] = $widthByLabel[$label] ?? 16;

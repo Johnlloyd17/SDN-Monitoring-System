@@ -6,6 +6,7 @@ error_reporting(E_ERROR | E_PARSE);
 ini_set('memory_limit', '256M');
 set_time_limit(300);
 include "../connection.php";
+require_once __DIR__ . '/fw4a_queries.php';
 
 // Valid ENUM values for this table
 $VALID_STATUS = ['Active', 'Inactive', 'Ongoing', 'Assist', 'Terminated', 'Deactivated', 'Ongoing Acceptance', 'For Installation', 'For Transfer', 'No Data'];
@@ -39,6 +40,10 @@ $LABEL_MAP = [
     'site type' => 'site_type',
     'date of activation' => 'date_of_activation', 'dateactivated' => 'date_of_activation',
     'current date of acceptance' => 'current_date_of_acceptance',
+    'current of acceptance' => 'current_date_of_acceptance',
+    'date of acceptance' => 'current_date_of_acceptance',
+    'current acceptance date' => 'current_date_of_acceptance',
+    'date accepted' => 'current_date_of_acceptance',
     'latitude' => 'latitude', 'longitude' => 'longitude', 'longittude' => 'longitude',
     'procurement initiative' => 'procurement_initiative',
     'installation type' => 'installation_type',
@@ -79,6 +84,24 @@ function isValidFileExtension($filename) {
 function normLabel($s) {
     $s = strtolower(trim((string)$s));
     return trim(preg_replace('/[\s_\-\.\/]+/', ' ', $s));
+}
+
+// Join header-row segments with "/", dropping consecutive duplicates after
+// normalization. Merged cells repeat their anchor text across rows, which used
+// to produce labels like "Date of Activation/Current of Acceptance/Current of Acceptance".
+function joinHeaderLabels(array $parts) {
+    $out = [];
+    $last = null;
+    foreach ($parts as $part) {
+        $raw = trim((string)$part);
+        if ($raw === '') continue;
+        $norm = normLabel($raw);
+        if ($norm === '') continue;
+        if ($last !== null && $norm === $last) continue;
+        $out[] = $raw;
+        $last = $norm;
+    }
+    return implode('/', $out);
 }
 
 // True when a header column belongs to a known-but-not-stored column.
@@ -221,7 +244,7 @@ function fw4a_resolve_status_type($con, $name, $tag, &$warnings) {
  * key already exists, or false on a hard DB error (hardError filled).
  * Status values are written separately to tblfwfa_status_history.
  */
-function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &$hardError, $sourceSheet = 'Unknown', $rowLabel = '') {
+function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &$hardError, $sourceSheet = 'Unknown', $rowLabel = '', $sourceRow = null, $mergeInfo = null) {
     $g = function ($f) use ($rec) { return trim((string)($rec[$f] ?? '')); };
 
     $item_no    = $g('item_no');
@@ -324,7 +347,7 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
         date_of_activation, current_date_of_acceptance, latitude, longitude,
         procurement_initiative, installation_type, uat, conforme, strategy, link_type,
         downtime_logs,
-        site_coordinator_name, contact_details, source_sheet
+        site_coordinator_name, contact_details, source_sheet, source_row, merge_info
     ) VALUES (
         " . ($item_no !== '' ? intval($item_no) : 'NULL') . ", " . $str($locality) . ", " . $str($barangay) . ", " . $str($district) . ", "
         . $str($transportLocation) . ", " . $str($transportType) . ", "
@@ -333,7 +356,9 @@ function saveRow($con, $rec, $validStatus, $validProc, $validInst, &$warnings, &
         . ($actVal !== null ? "'$actVal'" : 'NULL') . ", " . ($accVal !== null ? "'$accVal'" : 'NULL') . ", " . $num($lat) . ", " . $num($lng) . ", "
         . $str($procurement) . ", " . $str($installation) . ", " . ($uat !== null ? (string)$uat : 'NULL') . ", " . ($conforme !== null ? (string)$conforme : 'NULL') . ", "
         . $str($strategy) . ", " . $str($linkType) . ", " . $str($downtimeLogs) . ", "
-        . $str($coordName) . ", " . $str($contact) . ", " . $str($sourceSheet)
+        . $str($coordName) . ", " . $str($contact) . ", " . $str($sourceSheet) . ", "
+        . ($sourceRow !== null ? (int)$sourceRow : 'NULL') . ", "
+        . ($mergeInfo ? "'" . $esc(json_encode($mergeInfo)) . "'" : 'NULL')
     . ")";
 
     if (@mysqli_query($con, $query)) return ['ok', intval(mysqli_insert_id($con))];
@@ -372,9 +397,14 @@ function fw4a_save_status_history($con, $fwfaId, $statusCells, $updatedBy, &$war
 /**
  * Remember every date found in the spreadsheet header, even if all its
  * AM/PM cells are blank. Uses SELECT before INSERT (no INSERT IGNORE).
+ *
+ * Dates are tagged as imported (source='import' after migration 018) so the
+ * display query can hide blank-only import columns. Existing rows — including
+ * manual ones — are never overwritten here.
  */
 function fw4a_record_status_dates($con, $statusCells) {
     $esc = function ($s) use ($con) { return mysqli_real_escape_string($con, (string)$s); };
+    $hasSource = fw4a_status_dates_has_source($con);
     $seen = [];
     foreach ($statusCells as $sc) {
         $date = $sc['date'];
@@ -382,7 +412,11 @@ function fw4a_record_status_dates($con, $statusCells) {
         $seen[] = $date;
         $chk = @mysqli_query($con, "SELECT id FROM tblfwfa_status_dates WHERE status_date='" . $esc($date) . "' LIMIT 1");
         if ($chk && mysqli_fetch_assoc($chk)) continue;
-        @mysqli_query($con, "INSERT INTO tblfwfa_status_dates (status_date, created_at) VALUES ('" . $esc($date) . "', NOW())");
+        if ($hasSource) {
+            @mysqli_query($con, "INSERT INTO tblfwfa_status_dates (status_date, source, created_at) VALUES ('" . $esc($date) . "', 'import', NOW())");
+        } else {
+            @mysqli_query($con, "INSERT INTO tblfwfa_status_dates (status_date, created_at) VALUES ('" . $esc($date) . "', NOW())");
+        }
     }
 }
 
@@ -507,36 +541,51 @@ function xlsxHeaderMap($rows, $labelMap, $ignoredHeaders = []) {
             continue;
         }
 
-        $label = $g3 !== '' ? $g3 : ($g2 !== '' ? $g2 : $g1);
-        if ($label === '') continue;
-        if (in_array($label, ['am', 'pm'], true)) continue;
+        // Resolve most-specific first: leaf (bottom-most non-empty), then row 2,
+        // then row 1, then the de-duplicated joined label. Compare by normLabel
+        // and keep each normalized label once so merged/repeated text is harmless.
+        $leaf = $g3 !== '' ? trim($r3) : ($g2 !== '' ? trim($r2) : trim($r1));
+        $leafNorm = normLabel($leaf);
+        if ($leafNorm === '') continue;
+        if (in_array($leafNorm, ['am', 'pm'], true)) continue;
+
+        $joined = joinHeaderLabels([trim($r1), trim($r2), trim($r3)]);
+        $labelCandidates = [];
+        $seenLabels = [];
+        foreach ([$leaf, trim($r2), trim($r1), $joined] as $cand) {
+            $n = normLabel($cand);
+            if ($n === '') continue;
+            if (isset($seenLabels[$n])) continue;
+            $seenLabels[$n] = true;
+            $labelCandidates[] = ['raw' => trim($cand), 'norm' => $n];
+        }
 
         // Known-but-not-stored column? Check every label form for this column.
-        $candidates = [
-            trim($r1),
-            trim($r3),
-            trim(trim($r1) . '/' . trim($r3)),
-            $label,
-        ];
-        if (isIgnoredHeader($candidates, $ignoredHeaders)) {
-            $skipped[] = colName($c) . ' (' . $label . ')';
-            $found[] = $label;
+        if (isIgnoredHeader(array_column($labelCandidates, 'raw'), $ignoredHeaders)) {
+            $skipped[] = colName($c) . ' (' . $leaf . ')';
+            $found[] = $leafNorm;
             continue;
         }
 
-        if (isset($labelMap[$label])) {
-            $field = $labelMap[$label];
+        $field = null;
+        $matchedLabel = '';
+        foreach ($labelCandidates as $cand) {
+            if (isset($labelMap[$cand['norm']])) {
+                $field = $labelMap[$cand['norm']];
+                $matchedLabel = $cand['norm'];
+                break;
+            }
+        }
+
+        if ($field !== null) {
             if (!in_array($field, $usedFields, true)) {
                 $colToField[$c] = $field;
                 $usedFields[] = $field;
             }
-            $found[] = $label;
+            $found[] = $matchedLabel;
         } else {
-            $shown = trim($r1);
-            if (trim($r2) !== '') $shown .= ($shown !== '' ? '/' : '') . trim($r2);
-            if (trim($r3) !== '') $shown .= ($shown !== '' ? '/' : '') . trim($r3);
-            $unmatched[] = colName($c) . ' (' . $shown . ')';
-            $found[] = $label;
+            $unmatched[] = colName($c) . ' (' . $joined . ')';
+            $found[] = $leafNorm;
         }
     }
 
@@ -586,6 +635,14 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
         xlsxExpandMerges($rows, $d['merges']);
         $map = xlsxHeaderMap($rows, $LABEL_MAP, $IGNORED_HEADERS);
 
+        // Data merges: column -> [first row, last row, field], used for merge_info.
+        $mergeCols = [];
+        foreach ($d['merges'] as [$c1, $r1, $c2, $r2]) {
+            if ($c1 !== $c2 || $r1 < 4) continue;
+            $f = $map['colToField'][$c1] ?? null;
+            if ($f !== null && strpos($f, 'status:') !== 0) $mergeCols[$c1] = [$r1, $r2, $f];
+        }
+
         $hasAM = false; $hasPM = false;
         foreach ($map['statusCells'] as $sc) {
             if ($sc['period'] === 'AM') $hasAM = true;
@@ -625,6 +682,11 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
         foreach ($rows as $idx => $cells) {
             if ($idx < 3) continue;
             if ($rowAnchorCol === null || trim((string)($cells[$rowAnchorCol] ?? '')) === '') continue;
+            $srcRow = $idx + 1;
+            $mergeInfo = [];
+            foreach ($mergeCols as $c => [$r1, $r2, $f]) {
+                if ($srcRow >= $r1 && $srcRow <= $r2) $mergeInfo[$f] = $r1;
+            }
             $rec = [];
             foreach ($map['colToField'] as $c => $f) {
                 if (strpos($f, 'status:') === 0) continue;
@@ -645,7 +707,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
 
             $err = '';
             $rowLabel = 'sheet row ' . ($idx + 1);
-            $result = saveRow($con, $rec, $VALID_STATUS, $VALID_PROCUREMENT_INITIATIVE, $VALID_INSTALLATION_TYPE, $warnings, $err, $sourceSheet, $rowLabel);
+            $result = saveRow($con, $rec, $VALID_STATUS, $VALID_PROCUREMENT_INITIATIVE, $VALID_INSTALLATION_TYPE, $warnings, $err, $sourceSheet, $rowLabel, $srcRow, $mergeInfo);
             if ($result === false) {
                 $hardError = $err;
                 break;

@@ -23,6 +23,7 @@ if (!$dt || $dt->format('Y-m-d') !== $date) {
 }
 
 require_once __DIR__ . '/../pages/connection.php';
+require_once __DIR__ . '/../pages/fw4a_data/fw4a_queries.php';
 
 $check = mysqli_prepare($con, 'SELECT id FROM tblfwfa_status_dates WHERE status_date = ? LIMIT 1');
 mysqli_stmt_bind_param($check, 's', $date);
@@ -35,8 +36,15 @@ if ($exists) {
     exit;
 }
 
-$insert = mysqli_prepare($con, 'INSERT INTO tblfwfa_status_dates (status_date, created_at) VALUES (?, NOW())');
-mysqli_stmt_bind_param($insert, 's', $date);
+// Mark the date as manual. After migration 018 the `source` column is used;
+// before it, a NULL created_at is the marker fw4a_status_dates() looks for.
+if (fw4a_status_dates_has_source($con)) {
+    $insert = mysqli_prepare($con, 'INSERT INTO tblfwfa_status_dates (status_date, source, created_at) VALUES (?, \'manual\', NOW())');
+    mysqli_stmt_bind_param($insert, 's', $date);
+} else {
+    $insert = mysqli_prepare($con, 'INSERT INTO tblfwfa_status_dates (status_date, created_at) VALUES (?, NULL)');
+    mysqli_stmt_bind_param($insert, 's', $date);
+}
 if (!mysqli_stmt_execute($insert)) {
     $error = mysqli_stmt_error($insert);
     mysqli_stmt_close($insert);

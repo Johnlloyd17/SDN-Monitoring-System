@@ -24,6 +24,14 @@ if (!isset($_SESSION['role'])) {
         $dt = DateTime::createFromFormat('Y-m-d', $iso);
         $statusDateLabels[$iso] = $dt ? $dt->format('F j, Y') : $iso;
     }
+    // The empty-results header collapses to this date, so always have its label
+    // ready in the same format as the other date headers.
+    if (!isset($statusDateLabels[FW4A_PLACEHOLDER_STATUS_DATE])) {
+        $defaultDt = DateTime::createFromFormat('Y-m-d', FW4A_PLACEHOLDER_STATUS_DATE);
+        $statusDateLabels[FW4A_PLACEHOLDER_STATUS_DATE] = $defaultDt
+            ? $defaultDt->format('F j, Y')
+            : FW4A_PLACEHOLDER_STATUS_DATE;
+    }
 
     $statusNameExpr = fw4a_current_status_name_expr('t');
     $statusNameExprTbl = fw4a_current_status_name_expr('tblfwfa');
@@ -785,6 +793,7 @@ include "../footer.php"; ?>
                     '&barangay=' + encodeURIComponent(f.barangay);
 
                 var tbody = document.getElementById('tableBody');
+                applyStatusDateHeaders(statusDates);
                 tbody.innerHTML = '<tr><td colspan="' + colspan + '" class="text-center"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>';
 
                 $.ajax({
@@ -793,7 +802,7 @@ include "../footer.php"; ?>
                     cache: false,
                     success: function(res) {
                         totalPages = res.total_pages;
-                        renderTable(res.data);
+                        renderTable(res.data, res.file_order === true);
                         renderPagination(res.page, res.total_pages, res.total);
                         syncHeaderCheckbox();
                         updateDeleteBtn();
@@ -804,51 +813,120 @@ include "../footer.php"; ?>
                 });
             }
 
-            function renderTable(rows) {
+            // Data columns in body render order (Status and Option excluded).
+            // contact_details renders after the Status block.
+            var DATA_FIELDS = [
+                'item_no', 'locality', 'barangay', 'district',
+                'transport_location', 'transport_type', 'site_code', 'site_locations',
+                'transfer_new_locations', 'serial_number', 'remarks', 'nationwide_id',
+                'site_type', 'date_of_activation', 'current_date_of_acceptance',
+                'latitude', 'longitude', 'procurement_initiative', 'installation_type',
+                'uat', 'conforme', 'strategy', 'link_type', 'downtime_logs'
+            ];
+            var MERGE_FIELDS = DATA_FIELDS.concat(['contact_details']);
+
+            function parseMergeInfo(row) {
+                var raw = row.merge_info;
+                if (!raw) return {};
+                if (typeof raw === 'object') return raw;
+                try { return JSON.parse(raw) || {}; } catch (e) { return {}; }
+            }
+
+            function sameCellValue(a, b) {
+                var sa = (a === null || a === undefined) ? '' : String(a);
+                var sb = (b === null || b === undefined) ? '' : String(b);
+                return sa === sb;
+            }
+
+            function isNextSourceRow(prev, next) {
+                if (prev === null || prev === undefined || prev === '' ||
+                    next === null || next === undefined || next === '') return false;
+                return parseInt(next, 10) === parseInt(prev, 10) + 1;
+            }
+
+            // Build plan[field][rowIndex] = rowspan. 0 means covered by the cell
+            // above. Rows merge only when the spreadsheet merged them together
+            // (same anchor sheet row), they are still contiguous, and their
+            // values still match. A block cut by a page edge simply starts a new
+            // span at the first row visible on that page.
+            function buildMergePlan(rows, enabled) {
+                var plan = {};
+                var infos = rows.map(parseMergeInfo);
+                MERGE_FIELDS.forEach(function(field) {
+                    var spans = [];
+                    var i = 0;
+                    while (i < rows.length) {
+                        var anchor = enabled ? infos[i][field] : undefined;
+                        if (anchor === null || anchor === undefined || anchor === '') {
+                            spans[i] = 1;
+                            i++;
+                            continue;
+                        }
+                        var value = rows[i][field];
+                        // Nothing visible to merge when the anchor is blank.
+                        if (value === null || value === undefined || String(value) === '') {
+                            spans[i] = 1;
+                            i++;
+                            continue;
+                        }
+                        var j = i + 1;
+                        while (
+                            j < rows.length &&
+                            infos[j][field] !== undefined &&
+                            String(infos[j][field]) === String(anchor) &&
+                            sameCellValue(rows[j][field], value) &&
+                            isNextSourceRow(rows[j - 1].source_row, rows[j].source_row)
+                        ) { j++; }
+                        spans[i] = j - i;
+                        for (var k = i + 1; k < j; k++) spans[k] = 0;
+                        i = j;
+                    }
+                    plan[field] = spans;
+                });
+                return plan;
+            }
+
+            function renderTable(rows, fileOrder) {
                 var tbody = document.getElementById('tableBody');
                 var colspan = (isAdmin ? 27 : 25) + statusDates.length * 2;
                 if (!rows || rows.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="' + colspan + '" class="text-center">No records found.</td></tr>';
+                    // Empty state: use the same single default date column the
+                    // server returns when there is nothing to show.
+                    applyStatusDateHeaders([defaultStatusDate]);
+                    var emptyColspan = (isAdmin ? 27 : 25) + 2;
+                    tbody.innerHTML = '<tr><td colspan="' + emptyColspan + '" class="text-center">No records found.</td></tr>';
                     return;
                 }
+                applyStatusDateHeaders(statusDates);
+                var plan = buildMergePlan(rows, fileOrder);
+                var baseCol = isAdmin ? 1 : 0;
+                var statusCol = baseCol + DATA_FIELDS.length;
+                var contactCol = statusCol + statusDates.length * 2;
                 var html = '';
-                rows.forEach(function(row) {
+                rows.forEach(function(row, i) {
                     var id = parseInt(row.id);
                     var itemNo = (row.item_no !== null && row.item_no !== '' && row.item_no !== undefined) ? row.item_no : row.row_num;
                     html += '<tr>';
                     if (isAdmin) {
-                        html += '<td><input type="checkbox" class="chk_delete" data-id="' + id + '"' + (selectedIds[id] ? ' checked' : '') + ' /></td>';
+                        html += '<td data-col="0"><input type="checkbox" class="chk_delete" data-id="' + id + '"' + (selectedIds[id] ? ' checked' : '') + ' /></td>';
                     }
-                    html +=
-                        cell(itemNo) +
-                        cell(row.locality) +
-                        cell(row.barangay) +
-                        cell(row.district) +
-                        transportCell(row.transport_location, id) +
-                        cell(row.transport_type) +
-                        cell(row.site_code) +
-                        cell(row.site_locations) +
-                        cell(row.transfer_new_locations) +
-                        cell(row.serial_number) +
-                        cell(row.remarks) +
-                        cell(row.nationwide_id) +
-                        cell(row.site_type) +
-                        cell(row.date_of_activation) +
-                        cell(row.current_date_of_acceptance) +
-                        cell(row.latitude) +
-                        cell(row.longitude) +
-                        cell(row.procurement_initiative) +
-                        cell(row.installation_type) +
-                        boolCell(row.uat) +
-                        boolCell(row.conforme) +
-                        cell(row.strategy) +
-                        cell(row.link_type) +
-                        cell(row.downtime_logs) +
-                        statusCells(row) +
-                        contactCell(row.contact_details);
-
+                    DATA_FIELDS.forEach(function(field, k) {
+                        var span = plan[field][i];
+                        if (span === 0) return;
+                        var value = field === 'item_no' ? itemNo : row[field];
+                        var col = baseCol + k;
+                        if (field === 'transport_location') {
+                            html += transportCell(value, id, span, col);
+                        } else if (field === 'uat' || field === 'conforme') {
+                            html += boolCell(value, span, col);
+                        } else {
+                            html += cell(value, span, col);
+                        }
+                    });
+                    html += statusCells(row, statusCol);
+                    html += contactCell(row.contact_details, plan.contact_details[i], contactCol);
                     if (isAdmin) {
-                        html += '<td class="option-buttons">' +
+                        html += '<td class="option-buttons" data-col="' + (contactCol + 1) + '">' +
                             '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
                             '<button class="btn btn-primary btn-xs editBtn" data-id="' + id + '" title="Edit"><i class="fa fa-pencil-square-o"></i></button>' +
                             '<button class="btn btn-info btn-xs viewBtn" data-id="' + id + '" title="Files"><i class="fa fa-eye"></i></button>' +
@@ -860,24 +938,25 @@ include "../footer.php"; ?>
                 applyStickyColumns();
             }
 
-            function applyStatusDateHeaders() {
-                $('#table thead tr.grp-row th.status-group-head').attr('colspan', statusDates.length * 2);
+            function applyStatusDateHeaders(dates) {
+                var shown = (Array.isArray(dates) && dates.length) ? dates : statusDates;
+                $('#table thead tr.grp-row th.status-group-head').attr('colspan', shown.length * 2);
                 var subRows = $('#table thead tr.grp-sub');
                 subRows.eq(0).find('th.status-date-head').remove();
                 var contactHead = subRows.eq(0).find('th.contact-group-head');
-                statusDates.forEach(function(d) {
+                shown.forEach(function(d) {
                     var th = '<th class="status-date-head" colspan="2">' + escHtml(statusDateLabels[d] || d) + '</th>';
                     if (contactHead.length) contactHead.before(th); else subRows.eq(0).append(th);
                 });
                 subRows.eq(1).find('th.status-period-head').remove();
-                statusDates.forEach(function() {
+                shown.forEach(function() {
                     subRows.eq(1).append('<th class="status-period-head">AM</th><th class="status-period-head">PM</th>');
                 });
             }
 
             function refreshStatusDates() {
                 return $.getJSON(basePath + 'fw4a_status_dates.php').done(function(res) {
-                    var next = (res && Array.isArray(res.dates)) ? res.dates : [];
+                    var next = (res && Array.isArray(res.dates) && res.dates.length) ? res.dates : [defaultStatusDate];
                     var changed = next.length !== statusDates.length ||
                         next.some(function(d, i) { return d !== statusDates[i]; });
                     if (changed) {
@@ -935,8 +1014,9 @@ include "../footer.php"; ?>
                     var bodyRows = table.querySelectorAll('tbody tr');
                     for (var r = 0; r < bodyRows.length; r++) {
                         var row = bodyRows[r];
-                        if (row.children.length <= frozen) continue;
-                        var td = row.children[i];
+                        // Merged cells can be missing from a row, so match by the
+                        // logical column instead of the raw child index.
+                        var td = row.querySelector('td[data-col="' + i + '"]');
                         if (!td) continue;
                         td.classList.add('fw4a-sticky');
                         if (i === frozen - 1) td.classList.add('fw4a-sticky-last');
@@ -946,27 +1026,28 @@ include "../footer.php"; ?>
                 }
             }
 
-            function statusCells(row) {
+            function statusCells(row, startCol) {
                 var html = '';
                 var siteId = parseInt(row.id);
                 var history = row.history || {};
+                var col = startCol;
                 statusDates.forEach(function(d) {
                     var am = history[d] && history[d].AM ? history[d].AM : null;
                     var pm = history[d] && history[d].PM ? history[d].PM : null;
-                    html += statusBadgeCell(siteId, d, 'AM', am && am.name, am && am.color, am && am.updated_at) +
-                            statusBadgeCell(siteId, d, 'PM', pm && pm.name, pm && pm.color, pm && pm.updated_at);
+                    html += statusBadgeCell(siteId, d, 'AM', am && am.name, am && am.color, am && am.updated_at, col++) +
+                            statusBadgeCell(siteId, d, 'PM', pm && pm.name, pm && pm.color, pm && pm.updated_at, col++);
                 });
                 return html;
             }
 
-            function statusBadgeCell(id, date, period, statusName, statusColor, updatedAt) {
+            function statusBadgeCell(id, date, period, statusName, statusColor, updatedAt, col) {
                 var color = statusColor || getStatusColor(statusName);
                 var rawName = (statusName !== null && statusName !== undefined && statusName !== '') ? String(statusName) : '';
                 var name = rawName !== '' ? escHtml(rawName) : '&mdash;';
                 var title = (updatedAt !== null && updatedAt !== undefined && updatedAt !== '') ? 'Last changed: ' + escHtml(updatedAt) : '';
                 var attrs = isAdmin
-                    ? ' class="text-center status-cell" data-id="' + id + '" data-date="' + escHtml(date) + '" data-period="' + period + '" data-status-name="' + escHtml(rawName) + '" title="Click to edit status"'
-                    : ' class="text-center"';
+                    ? ' class="text-center status-cell" data-col="' + col + '" data-id="' + id + '" data-date="' + escHtml(date) + '" data-period="' + period + '" data-status-name="' + escHtml(rawName) + '" title="Click to edit status"'
+                    : ' class="text-center" data-col="' + col + '"';
                 return '<td' + attrs + '><span class="status-badge" style="background:' + color + '; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; display:inline-block;" title="' + title + '">' + name + '</span></td>';
             }
 
@@ -1033,32 +1114,40 @@ include "../footer.php"; ?>
                 return escHtml(v);
             }
 
-            function cell(v) {
-                return '<td><span class="fw4a-cell-text">' + disp(v) + '</span></td>';
+            function cell(v, span, col) {
+                if (span === 0) return '';
+                var rs = span > 1 ? ' rowspan="' + span + '"' : '';
+                return '<td data-col="' + col + '"' + rs + '><span class="fw4a-cell-text">' + disp(v) + '</span></td>';
             }
 
             // Contact details: escaped text, multi-line values on separate lines, empty when absent.
-            function contactCell(v) {
-                if (v === null || v === undefined || v === '') return '<td></td>';
+            function contactCell(v, span, col) {
+                if (span === 0) return '';
+                var rs = span > 1 ? ' rowspan="' + span + '"' : '';
+                if (v === null || v === undefined || v === '') return '<td data-col="' + col + '"' + rs + '></td>';
                 var lines = String(v).split(/\r\n|\r|\n|\\n/);
                 var html = lines.map(function(line) { return escHtml(line); }).join('<br>');
-                return '<td class="fw4a-contact-cell">' + html + '</td>';
+                return '<td class="fw4a-contact-cell" data-col="' + col + '"' + rs + '>' + html + '</td>';
             }
 
-            function boolCell(v) {
+            function boolCell(v, span, col) {
+                if (span === 0) return '';
+                var rs = span > 1 ? ' rowspan="' + span + '"' : '';
                 if (v === null || v === undefined || v === '') {
-                    return '<td class="text-center" style="color:#aaa;">&mdash;</td>';
+                    return '<td class="text-center" data-col="' + col + '"' + rs + ' style="color:#aaa;">&mdash;</td>';
                 }
                 if (String(v) === '1' || String(v).toLowerCase() === 'true' || String(v).toLowerCase() === 'yes') {
-                    return '<td class="text-center"><span class="bool-badge bool-yes" title="Yes"><i class="fa fa-check"></i> Yes</span></td>';
+                    return '<td class="text-center" data-col="' + col + '"' + rs + '><span class="bool-badge bool-yes" title="Yes"><i class="fa fa-check"></i> Yes</span></td>';
                 }
-                return '<td class="text-center"><span class="bool-badge bool-no" title="No"><i class="fa fa-times"></i> No</span></td>';
+                return '<td class="text-center" data-col="' + col + '"' + rs + '><span class="bool-badge bool-no" title="No"><i class="fa fa-times"></i> No</span></td>';
             }
-            function transportCell(v, id) {
+            function transportCell(v, id, span, col) {
+                if (span === 0) return '';
+                var rs = span > 1 ? ' rowspan="' + span + '"' : '';
                 if (v === null || v === undefined || v === '') {
-                    return '<td class="text-center" style="color:#aaa;">&mdash;</td>';
+                    return '<td class="text-center" data-col="' + col + '"' + rs + ' style="color:#aaa;">&mdash;</td>';
                 }
-                return '<td><a href="javascript:void(0);" class="transportLink" data-id="' + id + '" title="Click to view full details" >' +
+                return '<td data-col="' + col + '"' + rs + '><a href="javascript:void(0);" class="transportLink" data-id="' + id + '" title="Click to view full details" >' +
                     '<i class="fa fa-wifi transport-icon"></i>' +
                     '<span class="transport-text">' + escHtml(v) + '</span>' +
                     '</a></td>';
@@ -1622,8 +1711,13 @@ include "../footer.php"; ?>
             var activeStatusFilter = 'All';
 
             var statusColors = <?php echo json_encode($statusList); ?>;
+            var defaultStatusDate = <?php echo json_encode(FW4A_PLACEHOLDER_STATUS_DATE); ?>;
             var statusDates = <?php echo json_encode($statusDates); ?>;
             var statusDateLabels = <?php echo json_encode($statusDateLabels); ?>;
+            // Keep the header/empty state on the same default column if the server
+            // ever returns no dates.
+            if (!Array.isArray(statusDates) || statusDates.length === 0) statusDates = [defaultStatusDate];
+            if (!statusDateLabels[defaultStatusDate]) statusDateLabels[defaultStatusDate] = defaultStatusDate;
 
             function getStatusColor(status) {
                 return statusColors[status] || '#999999';
