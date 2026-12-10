@@ -1,0 +1,13 @@
+Fixed:
+- Fixed JavaScript syntax error in fw4a_data.php: added html += '</tr>'; before if (isAdmin) chain that was broken by removed contact_details cell
+- Fixed search WHERE clause placeholder mismatch in ajax/fw4a_data.php: replaced hardcoded 30 with dynamic substr_count($where[0], '?')
+- Previously fixed: Removed 4 values from INSERT query in ajax/fw4a_crud.php
+- Previously fixed: Removed 14 lines from UPDATE query in ajax/fw4a_crud.php
+- All PHP syntax checks pass
+
+Proof:
+- php -l passes for all modified files
+- No remaining references to removed columns in INSERT/UPDATE queries
+
+Need from you:
+- Confirm the fixes resolve the issues
