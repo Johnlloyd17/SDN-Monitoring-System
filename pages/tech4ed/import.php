@@ -76,7 +76,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
                         $key_one = mysqli_real_escape_string($con, $data[44]);
                         $identifier = mysqli_real_escape_string($con, isset($data[45]) ? $data[45] : '');
 
-                        $query = "INSERT INTO tblfinaltech (
+                        $query = "INSERT INTO tbltech4ed (
                             region, province, district, municipality, barangay, street, location, cname, host, category, longitude, latitude, 
                             cmanager, cemail, cmobile, clandline, cgender, amanager, aemail, amobile, alandline, agender, launch, registration, 
                             operation, visited, desktop, laptop, printer, scanner, status, network, connectivity, speed, cmtmale, cmtfemale, 

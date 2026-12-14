@@ -171,7 +171,7 @@ $columnDefs = [
     ['label' => 'Conforme',                   'field' => 'conforme',                   'width' => 8],
     ['label' => 'Strategy',                   'field' => 'strategy',                   'width' => 16],
     ['label' => 'Link Type',                  'field' => 'link_type',                  'width' => 16],
-    ['label' => 'Downtime Logs',              'field' => 'downtime_logs',              'width' => 16],
+    ['label' => 'Downtime Logs',              'field' => 'downtime_logs',              'width' => 20],
     ['label' => 'Contact Details (Coord)',    'field' => 'contact_details',            'width' => 24],
 ];
 $baseHeaderLabels = array_column($columnDefs, 'label');
@@ -374,6 +374,7 @@ if ($format === 'xlsx') {
     $numberFields = ['item_no', 'latitude', 'longitude'];
     $boolFields = ['uat', 'conforme'];
     $rowNum = 4;
+    $exactDowntimeLogs = [];
     foreach ($rows as $row) {
         foreach ($headerFields as $idx => $field) {
             $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($idx + 1);
@@ -405,6 +406,12 @@ if ($format === 'xlsx') {
                     $sheet->setCellValueExplicit($cell, (float)$value, DataType::TYPE_NUMERIC);
                     $sheet->getStyle($cell)->getNumberFormat()->setFormatCode($field === 'item_no' ? '0' : '0.0000000');
                 }
+            } elseif ($field === 'downtime_logs' && $value !== '' && is_numeric($value)) {
+                // Same serial value, readable date-time format. The exact text is
+                // restored in the XML below because the writer shortens long floats.
+                $sheet->setCellValueExplicit($cell, (float)$value, DataType::TYPE_NUMERIC);
+                $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('yyyy-mm-dd hh:mm AM/PM');
+                $exactDowntimeLogs[$rowNum] = (string)$value;
             } else {
                 $sheet->setCellValueExplicit($cell, (string)$value, DataType::TYPE_STRING);
                 if (strpbrk((string)$value, "\r\n") !== false) {
@@ -453,7 +460,31 @@ if ($format === 'xlsx') {
     header('Cache-Control: max-age=0');
     
     $writer = new Xlsx($spreadsheet);
-    $writer->save('php://output');
+    // Save to a temp file so the exact Downtime Logs serials can be put back
+    // into the XML (float serialisation would otherwise round them).
+    $tmpFile = tempnam(sys_get_temp_dir(), 'fw4a_export_');
+    $writer->save($tmpFile);
+    if ($exactDowntimeLogs) {
+        $zip = new ZipArchive();
+        if ($zip->open($tmpFile) === true) {
+            $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+            if ($sheetXml !== false) {
+                $patched = preg_replace_callback(
+                    '/<c r="X(\d+)"([^>]*)><v>([^<]*)<\/v><\/c>/',
+                    function ($m) use ($exactDowntimeLogs) {
+                        $rowNum = (int)$m[1];
+                        if (!isset($exactDowntimeLogs[$rowNum])) return $m[0];
+                        return '<c r="X' . $rowNum . '"' . $m[2] . '><v>' . $exactDowntimeLogs[$rowNum] . '</v></c>';
+                    },
+                    $sheetXml
+                );
+                $zip->addFromString('xl/worksheets/sheet1.xml', $patched);
+            }
+            $zip->close();
+        }
+    }
+    readfile($tmpFile);
+    unlink($tmpFile);
     exit;
     
 }

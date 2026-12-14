@@ -509,6 +509,29 @@ function xlsxExpandMerges(&$rows, $merges) {
     }
 }
 
+// Numeric spreadsheet cells can store values like 9.093774292E9. Expand them
+// to plain digits; Contact Details phone numbers also get their leading 0 back
+// (Excel dropped it by storing 09XXXXXXXXX as a number).
+function normalizeImportedValue($value, $field)
+{
+    $value = trim((string)$value);
+    if ($value === '') return $value;
+    $lines = preg_split('/\r\n|\r|\n/', $value);
+    $isPhoneField = ($field === 'contact_details');
+    $changed = false;
+    foreach ($lines as $i => $line) {
+        $t = trim($line);
+        if (preg_match('/^-?\d+(\.\d+)?E[+-]?\d+$/i', $t)) {
+            // Keep decimals (coordinates) but drop trailing zeros.
+            $t = rtrim(rtrim(sprintf('%.10F', (float)$t), '0'), '.');
+            if ($isPhoneField && preg_match('/^9\d{9}$/', $t)) $t = '0' . $t;
+            $lines[$i] = $t;
+            $changed = true;
+        }
+    }
+    return $changed ? implode("\n", $lines) : $value;
+}
+
 /**
  * Build a name-based header map. Status columns are dynamic: any column with a
  * real/text date in row 2 and AM/PM in row 3 becomes Status/<date>/<period>.
@@ -690,7 +713,7 @@ if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
             $rec = [];
             foreach ($map['colToField'] as $c => $f) {
                 if (strpos($f, 'status:') === 0) continue;
-                $v = isset($cells[$c]) ? trim((string)$cells[$c]) : '';
+                $v = isset($cells[$c]) ? normalizeImportedValue((string)$cells[$c], $f) : '';
                 if ($v !== '') $rec[$f] = $v;
             }
             $hasData = false;

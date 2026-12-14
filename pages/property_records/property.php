@@ -54,7 +54,6 @@ if (!isset($_SESSION['role'])) {
 
                                             <div style="padding:10px; display: flex; justify-content: space-between;">
                                                 <div>
-                                                    <a href="purchase_request.php" class="btn btn-primary btn-sm" style="color: white;"><i class="fa fa-user-plus" aria-hidden="true"></i> Create Purchase Request</a>
                                                     <button class="btn btn-danger btn-sm" data-toggle="modal" data-target="#deleteModal"> Delete</button>
 
 

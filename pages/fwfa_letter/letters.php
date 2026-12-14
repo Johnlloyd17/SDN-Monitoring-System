@@ -136,8 +136,9 @@ include "../footer.php"; ?>
             "pageLength": 5
         });
     });
-    <?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
-
+</script>
+<?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
+<script type="text/javascript">
     // Export is a download, so it stays a real navigation rather than ajax.
     // The button only exists for managers, so the listener has to be guarded or
     // a viewer's page throws here and never reaches updateDateTime below.
@@ -155,12 +156,14 @@ include "../footer.php"; ?>
     }
 
     function updateDateTime() {
+        var el = document.getElementById('dateTime');
+        if (!el) return; // header is not rendered for every role
         var now = new Date();
         var options = {
             year: 'numeric', month: 'long', day: 'numeric',
             hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
         };
-        document.getElementById('dateTime').innerText = now.toLocaleString('en-US', options);
+        el.innerText = now.toLocaleString('en-US', options);
     }
     setInterval(updateDateTime, 1000);
     updateDateTime();

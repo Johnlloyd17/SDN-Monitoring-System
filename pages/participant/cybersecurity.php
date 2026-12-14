@@ -155,16 +155,15 @@ if (!isset($_SESSION['role'])) {
     $(function () {
         $("#table").dataTable({
             "aoColumnDefs": [ { "bSortable": false, "aTargets": [ 0, 1 ] } ], "aaSorting": [],
-            // "ltip" keeps the length dropdown and the DataTables search box out
-            // of the DOM. ../toolbar_js.php draws "Show N records per page" and
-            // the search box instead, so both features stay enabled and only
-            // their default controls are hidden.
-            "dom": "ltip",
+            // "tip" keeps the DataTables length dropdown and its built-in search
+            // box out of the DOM. ../toolbar_js.php draws "Show N records per page"
+            // and the search box instead, so there is only one of each control.
+            "dom": "tip",
             "pageLength": 5
         });
     });
-    <?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
 </script>
+<?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
 
 <style>
     .info-box-icon {

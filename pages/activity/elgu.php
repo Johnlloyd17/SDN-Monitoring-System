@@ -170,7 +170,9 @@ $activityView = 'elgu';
            "pageLength": 5
         });
     });
-    <?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
+</script>
+<?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
+<script type="text/javascript">
 
    // Function to update the date and time
    function updateDateTime() {
@@ -184,7 +186,9 @@ $activityView = 'elgu';
                 second: '2-digit', 
                 hour12: true 
             };
-            document.getElementById('dateTime').innerText = now.toLocaleString('en-US', options);
+            var el = document.getElementById('dateTime');
+            if (!el) return; // header is not rendered for every role
+            el.innerText = now.toLocaleString('en-US', options);
         }
 
         // Update the date and time every second
@@ -226,10 +230,11 @@ var exportBtn = document.getElementById('exportBtn');
         if (exportBtn) {
             exportBtn.addEventListener('click', function() {
     // Get the selected values from the filters
-    var selectedMode = document.getElementById('modeSelect').value; // Assuming there's a mode select element
-    var selectedSector = document.getElementById('projectSelect').value;
-    var selectedMunicipality = document.getElementById('municipalitySelect').value; // Assuming there's a municipality select element
-    var selectedBarangay = document.getElementById('barangaySelect').value; // Assuming there's a barangay select element
+    function selectValue(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+    var selectedMode = selectValue('modeSelect');
+    var selectedSector = selectValue('projectSelect');
+    var selectedMunicipality = selectValue('municipalitySelect');
+    var selectedBarangay = selectValue('barangaySelect');
 
     // Construct the URL for the export.php script with the selected filters as GET parameters
     var exportUrl = 'exportelgu.php?mode=' + encodeURIComponent(selectedMode) +

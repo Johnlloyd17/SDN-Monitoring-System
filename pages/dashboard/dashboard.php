@@ -685,9 +685,6 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             $r = mysqli_fetch_assoc($q);
                             $moduleCounts['procurement'] = (int)$r['cnt'];
 
-                            // Purchase Request - under maintenance
-                            $moduleCounts['purchase_request'] = null;
-
                             // Bills Monitoring
                             $q = mysqli_query($con, "SELECT COUNT(*) AS cnt FROM bills_monitoring");
                             $r = mysqli_fetch_assoc($q);
@@ -759,10 +756,6 @@ require_once __DIR__ . '/../auth_check.php'; require_auth();
                             sdn_module_tile('<i class="fa fa-shopping-cart"></i>', 'Procurement',
                                 'Records', $moduleCounts['procurement'],
                                 '#c0392b');
-                            // Purchase Request -- under maintenance
-                            sdn_module_tile('<i class="fa fa-wrench"></i>', 'Purchase Request',
-                                'Under maintenance', 0,
-                                '#d4a017', true);
                             // Bills Monitoring
                             sdn_module_tile('<i class="fa fa-file-invoice"></i>', 'Bills Monitoring',
                                 'Bills tracked', $moduleCounts['bills'],

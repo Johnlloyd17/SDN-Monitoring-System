@@ -761,7 +761,9 @@ if (!isset($_SESSION['role'])) {
         });
         rebindTech4edCheckboxes();
     });
-    <?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
+</script>
+<?php include dirname(__DIR__) . '/toolbar_js.php'; ?>
+<script type="text/javascript">
 
     $(function () {
         bindAjaxForm('addForm', {
@@ -790,18 +792,23 @@ if (!isset($_SESSION['role'])) {
                 second: '2-digit', 
                 hour12: true 
             };
-            document.getElementById('dateTime').innerText = now.toLocaleString('en-US', options);
+            var el = document.getElementById('dateTime');
+            if (!el) return; // header is not rendered for every role
+            el.innerText = now.toLocaleString('en-US', options);
         }
 
         // Update the date and time every second
         setInterval(updateDateTime, 1000);
         updateDateTime(); // Initial call to display immediately
 
-            document.getElementById('importBtn').addEventListener('click', function() {
-                document.getElementById('importFile').click();
+            var importBtn = document.getElementById('importBtn');
+            if (importBtn) importBtn.addEventListener('click', function() {
+                var importInput = document.getElementById('importFile');
+                if (importInput) importInput.click();
             });
 
-            document.getElementById('importFile').addEventListener('change', function() {
+            var importFile = document.getElementById('importFile');
+            if (importFile) importFile.addEventListener('change', function() {
                 var formData = new FormData();
                 formData.append('file', this.files[0]);
 
@@ -822,10 +829,12 @@ if (!isset($_SESSION['role'])) {
                 });
             });
 
-            document.getElementById('exportBtn').addEventListener('click', function() {
-    // Get the selected sector value from the filter
-    var selectedMunicipality = document.getElementById('projectSelect').value;
-    // Redirect to the export.php script with the selected sector as a GET parameter
+            var exportBtn = document.getElementById('exportBtn');
+            if (exportBtn) exportBtn.addEventListener('click', function() {
+    // Get the selected municipality from the filter
+    var el = document.getElementById('municipalitySelect');
+    var selectedMunicipality = el ? el.value : '';
+    // Redirect to the export script with the selected municipality as a GET parameter
     window.location.href = 'exporttech4ed.php?municipality=' + encodeURIComponent(selectedMunicipality);
 });
 

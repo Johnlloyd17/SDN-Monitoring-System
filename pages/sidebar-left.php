@@ -114,11 +114,6 @@ if ($_SESSION['role'] == "Administrator") {
             </a>
         </li>
         <li>
-            <a href="../property_records/purchase_request.php">
-                <i class="fa fa-shopping-cart"></i> <span>Purchase Request</span>
-            </a>
-        </li>
-        <li>
             <a href="../bills_monitoring/bills_monitoring.php">
                 <i class="fa fa-file-invoice-dollar"></i> <span>Bills Monitoring</span>
             </a>
@@ -237,11 +232,6 @@ if ($_SESSION['role'] == "Administrator") {
         <li>
             <a href="../property_items/property.php">
                 <i class="fa fa-cart-plus"></i> <span>Procurement</span>
-            </a>
-        </li>
-        <li>
-            <a href="../property_records/purchase_request.php">
-                <i class="fa fa-shopping-cart"></i> <span>Purchase Request</span>
             </a>
         </li>
         <li>
